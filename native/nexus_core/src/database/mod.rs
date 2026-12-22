@@ -93,6 +93,55 @@ impl Database {
         repository::list_encrypted_messages(&self.connection, conversation_id, limit)
     }
 
+    pub fn list_encrypted_messages_page(
+        &self,
+        conversation_id: &str,
+        after: Option<&repository::MessageCursor>,
+        limit: i64,
+    ) -> rusqlite::Result<Vec<repository::EncryptedMessageRecord>> {
+        repository::list_encrypted_messages_page(&self.connection, conversation_id, after, limit)
+    }
+
+    pub fn add_message_delivery(
+        &self,
+        message_id: &str,
+        recipient_peer_id: &str,
+        updated_at_utc_ms: i64,
+    ) -> rusqlite::Result<()> {
+        repository::insert_delivery(
+            &self.connection,
+            message_id,
+            recipient_peer_id,
+            updated_at_utc_ms,
+        )
+    }
+
+    pub fn get_message_delivery(
+        &self,
+        message_id: &str,
+        recipient_peer_id: &str,
+    ) -> rusqlite::Result<Option<repository::DeliveryRecord>> {
+        repository::get_delivery(&self.connection, message_id, recipient_peer_id)
+    }
+
+    pub fn record_delivery_attempt(
+        &self,
+        message_id: &str,
+        recipient_peer_id: &str,
+        state: &str,
+        updated_at_utc_ms: i64,
+        last_error: Option<&str>,
+    ) -> rusqlite::Result<()> {
+        repository::record_delivery_attempt(
+            &self.connection,
+            message_id,
+            recipient_peer_id,
+            state,
+            updated_at_utc_ms,
+            last_error,
+        )
+    }
+
     pub fn schema_version(&self) -> rusqlite::Result<i64> {
         self.connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
@@ -295,6 +344,7 @@ mod tests {
             crypto_version: 1,
             created_at_utc_ms: timestamp,
             edited_at_utc_ms: None,
+            lamport_clock: timestamp,
         }
     }
 
@@ -357,5 +407,418 @@ mod tests {
         let result = database.save_encrypted_message(&message);
 
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn migration_v2_preserves_existing_v1_data() {
+        let mut connection = Connection::open_in_memory().unwrap();
+
+        connection
+            .execute_batch(crate::database::schema::SCHEMA_V1)
+            .unwrap();
+
+        connection.pragma_update(None, "user_version", 1).unwrap();
+
+        connection
+            .execute(
+                "INSERT INTO peers
+                 (peer_id, public_key, fingerprint, added_at_utc_ms)
+                 VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params!["legacy-peer", vec![1u8; 32], vec![2u8; 32], 1000i64],
+            )
+            .unwrap();
+
+        connection
+            .execute(
+                "INSERT INTO conversations
+                 (conversation_id, kind, title,
+                  created_at_utc_ms, updated_at_utc_ms)
+                 VALUES (?1, 'direct', NULL, 1000, 1000)",
+                ["legacy-conversation"],
+            )
+            .unwrap();
+
+        connection
+            .execute(
+                "INSERT INTO messages
+                 (message_id, conversation_id, sender_peer_id,
+                  payload_ciphertext, nonce, crypto_version,
+                  created_at_utc_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 1, 2000)",
+                rusqlite::params![
+                    "legacy-message",
+                    "legacy-conversation",
+                    "legacy-peer",
+                    vec![7u8; 32],
+                    vec![8u8; 24]
+                ],
+            )
+            .unwrap();
+
+        connection
+            .execute(
+                "INSERT INTO message_deliveries
+                 (message_id, recipient_peer_id, state, updated_at_utc_ms)
+                 VALUES (?1, ?2, 'pending', 2000)",
+                ["legacy-message", "legacy-peer"],
+            )
+            .unwrap();
+
+        migrations::apply_migrations(&mut connection).unwrap();
+
+        let version: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+
+        assert_eq!(version, 2);
+
+        let (clock, message_id): (i64, String) = connection
+            .query_row(
+                "SELECT lamport_clock, message_id
+                 FROM messages
+                 WHERE message_id = 'legacy-message'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+
+        assert_eq!(clock, 0);
+        assert_eq!(message_id, "legacy-message");
+
+        let (attempts, last_error, state): (i64, Option<String>, String) = connection
+            .query_row(
+                "SELECT attempt_count, last_error, state
+                 FROM message_deliveries
+                 WHERE message_id = 'legacy-message'
+                   AND recipient_peer_id = 'legacy-peer'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+
+        assert_eq!(attempts, 0);
+        assert_eq!(last_error, None);
+        assert_eq!(state, "pending");
+    }
+
+    #[test]
+    fn failed_v2_migration_rolls_back_all_changes() {
+        let mut connection = Connection::open_in_memory().unwrap();
+
+        connection
+            .execute_batch(crate::database::schema::SCHEMA_V1)
+            .unwrap();
+
+        connection.pragma_update(None, "user_version", 1).unwrap();
+
+        // Force V2 to fail after its first ALTER TABLE statement.
+        connection
+            .execute_batch(
+                "CREATE INDEX idx_messages_logical_order
+                 ON messages(message_id);",
+            )
+            .unwrap();
+
+        let result = migrations::apply_migrations(&mut connection);
+        assert!(result.is_err());
+
+        let version: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+
+        assert_eq!(version, 1);
+
+        let column_exists: i64 = connection
+            .query_row(
+                "SELECT COUNT(*)
+                 FROM pragma_table_info('messages')
+                 WHERE name = 'lamport_clock'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        assert_eq!(column_exists, 0);
+    }
+
+    #[test]
+    fn repository_paginates_messages_without_duplicates() {
+        let database = setup_repository_test();
+
+        for (id, clock) in [("page-a", 10), ("page-b", 20), ("page-c", 30)] {
+            let mut message = test_message(id, clock);
+            message.lamport_clock = clock;
+            database.save_encrypted_message(&message).unwrap();
+        }
+
+        let first = database
+            .list_encrypted_messages_page("conversation-test", None, 2)
+            .unwrap();
+
+        assert_eq!(first.len(), 2);
+        assert_eq!(first[0].message_id, "page-a");
+        assert_eq!(first[1].message_id, "page-b");
+
+        let cursor = repository::MessageCursor::from_message(&first[1]);
+
+        let second = database
+            .list_encrypted_messages_page("conversation-test", Some(&cursor), 2)
+            .unwrap();
+
+        assert_eq!(second.len(), 1);
+        assert_eq!(second[0].message_id, "page-c");
+    }
+
+    #[test]
+    fn repository_paginates_equal_lamport_messages_deterministically() {
+        let database = setup_repository_test();
+
+        database
+            .add_peer(&repository::PeerRecord {
+                peer_id: "peer-alpha".into(),
+                public_key: vec![3u8; 32],
+                fingerprint: vec![4u8; 32],
+                added_at_utc_ms: 1000,
+            })
+            .unwrap();
+
+        database
+            .add_conversation_member("conversation-test", "peer-alpha", "member", 1000)
+            .unwrap();
+
+        let mut message_z = test_message("message-z", 2000);
+        message_z.lamport_clock = 50;
+        message_z.sender_peer_id = "peer-test".into();
+
+        let mut message_b = test_message("message-b", 2000);
+        message_b.lamport_clock = 50;
+        message_b.sender_peer_id = "peer-alpha".into();
+
+        let mut message_a = test_message("message-a", 2000);
+        message_a.lamport_clock = 50;
+        message_a.sender_peer_id = "peer-test".into();
+
+        database.save_encrypted_message(&message_z).unwrap();
+        database.save_encrypted_message(&message_b).unwrap();
+        database.save_encrypted_message(&message_a).unwrap();
+
+        let first = database
+            .list_encrypted_messages_page("conversation-test", None, 2)
+            .unwrap();
+
+        assert_eq!(first.len(), 2);
+        assert_eq!(first[0].sender_peer_id, "peer-alpha");
+        assert_eq!(first[0].message_id, "message-b");
+        assert_eq!(first[1].sender_peer_id, "peer-test");
+        assert_eq!(first[1].message_id, "message-a");
+
+        let cursor = repository::MessageCursor::from_message(&first[1]);
+
+        let second = database
+            .list_encrypted_messages_page("conversation-test", Some(&cursor), 2)
+            .unwrap();
+
+        assert_eq!(second.len(), 1);
+        assert_eq!(second[0].sender_peer_id, "peer-test");
+        assert_eq!(second[0].message_id, "message-z");
+    }
+
+    #[test]
+    fn repository_rejects_invalid_message_page_limit() {
+        let database = setup_repository_test();
+
+        assert!(database
+            .list_encrypted_messages_page("conversation-test", None, 0)
+            .is_err());
+
+        assert!(database
+            .list_encrypted_messages_page("conversation-test", None, 501)
+            .is_err());
+    }
+
+    #[test]
+    fn repository_rejects_negative_lamport_clock() {
+        let database = setup_repository_test();
+        let mut message = test_message("negative-clock", 2000);
+        message.lamport_clock = -1;
+
+        assert!(database.save_encrypted_message(&message).is_err());
+    }
+
+    #[test]
+    fn delivery_attempt_updates_retry_metadata() {
+        let database = setup_repository_test();
+        let message = test_message("delivery-message", 2000);
+
+        database.save_encrypted_message(&message).unwrap();
+
+        database
+            .add_message_delivery("delivery-message", "peer-test", 2000)
+            .unwrap();
+
+        database
+            .record_delivery_attempt(
+                "delivery-message",
+                "peer-test",
+                "failed",
+                3000,
+                Some("temporary network failure"),
+            )
+            .unwrap();
+
+        let delivery = database
+            .get_message_delivery("delivery-message", "peer-test")
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(delivery.state, "failed");
+        assert_eq!(delivery.attempt_count, 1);
+        assert_eq!(
+            delivery.last_error.as_deref(),
+            Some("temporary network failure")
+        );
+        assert_eq!(delivery.updated_at_utc_ms, 3000);
+    }
+
+    #[test]
+    fn delivery_attempt_enforces_last_error_length() {
+        let database = setup_repository_test();
+        let message = test_message("error-limit-message", 2000);
+
+        database.save_encrypted_message(&message).unwrap();
+        database
+            .add_message_delivery("error-limit-message", "peer-test", 2000)
+            .unwrap();
+
+        let valid_error = "x".repeat(1024);
+
+        database
+            .record_delivery_attempt(
+                "error-limit-message",
+                "peer-test",
+                "failed",
+                3000,
+                Some(&valid_error),
+            )
+            .unwrap();
+
+        let invalid_error = "x".repeat(1025);
+
+        assert!(database
+            .record_delivery_attempt(
+                "error-limit-message",
+                "peer-test",
+                "failed",
+                4000,
+                Some(&invalid_error),
+            )
+            .is_err());
+
+        let delivery = database
+            .get_message_delivery("error-limit-message", "peer-test")
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(delivery.last_error.as_deref(), Some(valid_error.as_str()));
+        assert_eq!(delivery.attempt_count, 1);
+        assert_eq!(delivery.updated_at_utc_ms, 3000);
+    }
+
+    #[test]
+    fn sql_accepts_valid_delivery_transition_sequence() {
+        let database = setup_repository_test();
+        let message = test_message("sql-transition-valid", 2000);
+
+        database.save_encrypted_message(&message).unwrap();
+        database
+            .add_message_delivery("sql-transition-valid", "peer-test", 2000)
+            .unwrap();
+
+        for (state, timestamp) in [("sent", 3000), ("delivered", 4000), ("read", 5000)] {
+            database
+                .record_delivery_attempt(
+                    "sql-transition-valid",
+                    "peer-test",
+                    state,
+                    timestamp,
+                    None,
+                )
+                .unwrap();
+
+            let delivery = database
+                .get_message_delivery("sql-transition-valid", "peer-test")
+                .unwrap()
+                .unwrap();
+
+            assert_eq!(delivery.state, state);
+            assert_eq!(delivery.updated_at_utc_ms, timestamp);
+        }
+
+        let delivery = database
+            .get_message_delivery("sql-transition-valid", "peer-test")
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(delivery.attempt_count, 3);
+    }
+
+    #[test]
+    fn sql_rejects_backward_delivery_transitions_without_changing_row() {
+        let database = setup_repository_test();
+        let message = test_message("sql-transition-invalid", 2000);
+
+        database.save_encrypted_message(&message).unwrap();
+        database
+            .add_message_delivery("sql-transition-invalid", "peer-test", 2000)
+            .unwrap();
+
+        database
+            .record_delivery_attempt("sql-transition-invalid", "peer-test", "sent", 3000, None)
+            .unwrap();
+
+        let before = database
+            .get_message_delivery("sql-transition-invalid", "peer-test")
+            .unwrap()
+            .unwrap();
+
+        for rejected_state in ["pending", "read"] {
+            assert!(
+                database
+                    .record_delivery_attempt(
+                        "sql-transition-invalid",
+                        "peer-test",
+                        rejected_state,
+                        9000,
+                        Some("must not be saved"),
+                    )
+                    .is_err(),
+                "sent -> {rejected_state} must be rejected"
+            );
+
+            let after = database
+                .get_message_delivery("sql-transition-invalid", "peer-test")
+                .unwrap()
+                .unwrap();
+
+            assert_eq!(after.state, before.state);
+            assert_eq!(after.updated_at_utc_ms, before.updated_at_utc_ms);
+            assert_eq!(after.attempt_count, before.attempt_count);
+            assert_eq!(after.last_error, before.last_error);
+        }
+    }
+
+    #[test]
+    fn delivery_attempt_rejects_missing_delivery() {
+        let database = setup_repository_test();
+
+        assert!(database
+            .record_delivery_attempt(
+                "missing-message",
+                "peer-test",
+                "failed",
+                3000,
+                Some("not found"),
+            )
+            .is_err());
     }
 }

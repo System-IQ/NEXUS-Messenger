@@ -70,7 +70,7 @@ impl Identity {
 
     /// Export the private identity in encrypted form.
     pub fn export_encrypted(&self, password: &str) -> Result<Vec<u8>, StorageError> {
-        if password.as_bytes().len() < 12 {
+        if password.len() < 12 {
             return Err(StorageError::WeakPassword);
         }
 
@@ -308,7 +308,7 @@ mod tests {
         let result = identity.export_encrypted("123");
 
         assert_eq!(
-            result.err().expect("Expected an error"),
+            result.expect_err("Expected an error"),
             StorageError::WeakPassword
         );
     }

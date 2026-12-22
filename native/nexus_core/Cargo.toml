@@ -1,0 +1,16 @@
+[package]
+name = "nexus_core"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "nexus_core"
+path = "src/lib.rs"
+
+[dependencies]
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+rand = "0.8"
+sha2 = "0.10"
+argon2 = "0.5"
+chacha20poly1305 = "0.10"
+zeroize = "1.8"

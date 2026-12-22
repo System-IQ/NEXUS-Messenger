@@ -78,6 +78,20 @@ impl Database {
         repository::insert_encrypted_message(&self.connection, message)
     }
 
+    pub fn accept_incoming_message(
+        &mut self,
+        authenticated_sender_peer_id: &str,
+        message: &repository::EncryptedMessageRecord,
+        received_at_utc_ms: i64,
+    ) -> Result<(), repository::AcceptIncomingMessageError> {
+        repository::accept_incoming_message(
+            &mut self.connection,
+            authenticated_sender_peer_id,
+            message,
+            received_at_utc_ms,
+        )
+    }
+
     pub fn get_encrypted_message(
         &self,
         message_id: &str,
@@ -169,7 +183,8 @@ mod tests {
                 'conversations',
                 'conversation_members',
                 'messages',
-                'message_deliveries'
+                'message_deliveries',
+                'received_messages'
               )
             ",
                 [],
@@ -177,7 +192,7 @@ mod tests {
             )
             .unwrap();
 
-        assert_eq!(count, 5);
+        assert_eq!(count, 6);
     }
 
     #[test]
@@ -348,6 +363,55 @@ mod tests {
         }
     }
 
+    fn replay_test_file(label: &str) -> std::path::PathBuf {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+
+        std::env::temp_dir().join(format!(
+            "nexus-{label}-{}-{unique}.sqlite",
+            std::process::id()
+        ))
+    }
+
+    fn initialize_replay_test_file(path: &std::path::Path) {
+        let database = Database::open(path).unwrap();
+
+        database
+            .add_peer(&repository::PeerRecord {
+                peer_id: "peer-test".into(),
+                public_key: vec![1u8; 32],
+                fingerprint: vec![2u8; 32],
+                added_at_utc_ms: 1000,
+            })
+            .unwrap();
+
+        database
+            .create_conversation(&repository::ConversationRecord {
+                conversation_id: "conversation-test".into(),
+                kind: "direct".into(),
+                title: None,
+                created_at_utc_ms: 1000,
+                updated_at_utc_ms: 1000,
+            })
+            .unwrap();
+
+        database
+            .add_conversation_member("conversation-test", "peer-test", "member", 1000)
+            .unwrap();
+
+        drop(database);
+    }
+
+    fn remove_replay_test_file(path: &std::path::Path) {
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite-shm"));
+    }
+
     #[test]
     fn repository_saves_and_retrieves_encrypted_message() {
         let database = setup_repository_test();
@@ -470,7 +534,21 @@ mod tests {
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
 
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
+
+        let received_table_exists: bool = connection
+            .query_row(
+                "SELECT EXISTS(
+                    SELECT 1 FROM sqlite_master
+                    WHERE type = 'table'
+                    AND name = 'received_messages'
+                )",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        assert!(received_table_exists);
 
         let (clock, message_id): (i64, String) = connection
             .query_row(
@@ -820,5 +898,195 @@ mod tests {
                 Some("not found"),
             )
             .is_err());
+    }
+
+    #[test]
+    fn incoming_message_is_accepted_once_and_duplicate_is_rejected() {
+        let mut database = setup_repository_test();
+        let message = test_message("replay-once", 2000);
+
+        database
+            .accept_incoming_message("peer-test", &message, 3000)
+            .unwrap();
+
+        assert!(matches!(
+            database.accept_incoming_message("peer-test", &message, 4000),
+            Err(repository::AcceptIncomingMessageError::Duplicate)
+        ));
+
+        assert!(database
+            .get_encrypted_message("replay-once")
+            .unwrap()
+            .is_some());
+    }
+
+    #[test]
+    fn incoming_message_rejects_authenticated_sender_mismatch() {
+        let mut database = setup_repository_test();
+        let message = test_message("replay-sender-mismatch", 2000);
+
+        assert!(matches!(
+            database.accept_incoming_message("another-peer", &message, 3000),
+            Err(repository::AcceptIncomingMessageError::AuthenticatedSenderMismatch)
+        ));
+
+        let count: i64 = database
+            .connection
+            .query_row("SELECT COUNT(*) FROM received_messages", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+
+        assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn replay_record_survives_message_deletion() {
+        let mut database = setup_repository_test();
+        let message = test_message("replay-after-delete", 2000);
+
+        database
+            .accept_incoming_message("peer-test", &message, 3000)
+            .unwrap();
+
+        database
+            .connection
+            .execute(
+                "DELETE FROM messages WHERE message_id = ?1",
+                ["replay-after-delete"],
+            )
+            .unwrap();
+
+        assert!(database
+            .get_encrypted_message("replay-after-delete")
+            .unwrap()
+            .is_none());
+
+        assert!(matches!(
+            database.accept_incoming_message("peer-test", &message, 4000),
+            Err(repository::AcceptIncomingMessageError::Duplicate)
+        ));
+    }
+
+    #[test]
+    fn failed_message_insert_rolls_back_replay_record() {
+        let mut database = setup_repository_test();
+        let mut message = test_message("replay-rollback", 2000);
+        message.conversation_id = "missing-conversation".into();
+
+        assert!(matches!(
+            database.accept_incoming_message("peer-test", &message, 3000),
+            Err(repository::AcceptIncomingMessageError::Database(_))
+        ));
+
+        let count: i64 = database
+            .connection
+            .query_row(
+                "SELECT COUNT(*) FROM received_messages WHERE message_id = ?1",
+                ["replay-rollback"],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn replay_record_survives_database_reopen() {
+        let path = replay_test_file("persistence");
+        initialize_replay_test_file(&path);
+
+        {
+            let mut database = Database::open(&path).unwrap();
+            let message = test_message("replay-persistent", 2000);
+
+            database
+                .accept_incoming_message("peer-test", &message, 3000)
+                .unwrap();
+        }
+
+        {
+            let mut reopened = Database::open(&path).unwrap();
+            let message = test_message("replay-persistent", 2000);
+
+            assert!(matches!(
+                reopened.accept_incoming_message("peer-test", &message, 4000),
+                Err(repository::AcceptIncomingMessageError::Duplicate)
+            ));
+
+            assert!(reopened
+                .get_encrypted_message("replay-persistent")
+                .unwrap()
+                .is_some());
+        }
+
+        remove_replay_test_file(&path);
+    }
+
+    #[test]
+    fn concurrent_replay_is_accepted_only_once() {
+        use std::sync::{Arc, Barrier};
+        use std::thread;
+
+        let path = replay_test_file("concurrency");
+        initialize_replay_test_file(&path);
+
+        // Open two independent SQLite connections before starting the race.
+        let database_a = Database::open(&path).unwrap();
+        let database_b = Database::open(&path).unwrap();
+
+        let barrier = Arc::new(Barrier::new(2));
+
+        let barrier_a = Arc::clone(&barrier);
+        let handle_a = thread::spawn(move || {
+            let mut database = database_a;
+            let message = test_message("replay-concurrent", 2000);
+
+            barrier_a.wait();
+            database.accept_incoming_message("peer-test", &message, 3000)
+        });
+
+        let barrier_b = Arc::clone(&barrier);
+        let handle_b = thread::spawn(move || {
+            let mut database = database_b;
+            let message = test_message("replay-concurrent", 2000);
+
+            barrier_b.wait();
+            database.accept_incoming_message("peer-test", &message, 3001)
+        });
+
+        let result_a = handle_a.join().expect("Thread A panicked");
+        let result_b = handle_b.join().expect("Thread B panicked");
+
+        assert_ne!(
+            result_a.is_ok(),
+            result_b.is_ok(),
+            "Exactly one concurrent receive must succeed"
+        );
+
+        let duplicate_count = [
+            matches!(
+                result_a,
+                Err(repository::AcceptIncomingMessageError::Duplicate)
+            ),
+            matches!(
+                result_b,
+                Err(repository::AcceptIncomingMessageError::Duplicate)
+            ),
+        ]
+        .into_iter()
+        .filter(|value| *value)
+        .count();
+
+        assert_eq!(duplicate_count, 1);
+
+        let database = Database::open(&path).unwrap();
+        assert!(database
+            .get_encrypted_message("replay-concurrent")
+            .unwrap()
+            .is_some());
+
+        drop(database);
+        remove_replay_test_file(&path);
     }
 }

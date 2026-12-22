@@ -8,6 +8,8 @@ name = "nexus_core"
 path = "src/lib.rs"
 
 [dependencies]
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+hkdf = "0.12"
 rusqlite = { version = "0.32", features = ["bundled"] }
 ed25519-dalek = { version = "2", features = ["rand_core"] }
 rand = "0.8"
@@ -15,3 +17,6 @@ sha2 = "0.10"
 argon2 = "0.5"
 chacha20poly1305 = "0.10"
 zeroize = "1.8"
+
+iroh = "=1.7.0"
+tokio = { version = "1.44.1", features = ["macros", "rt-multi-thread", "time", "net", "io-util", "sync"] }

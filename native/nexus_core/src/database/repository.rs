@@ -1,4 +1,4 @@
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeerRecord {
@@ -372,4 +372,88 @@ mod delivery_transition_tests {
             assert!(valid_delivery_transition(state, state));
         }
     }
+}
+
+#[derive(Debug)]
+pub enum AcceptIncomingMessageError {
+    Duplicate,
+    IdentityConflict,
+    AuthenticatedSenderMismatch,
+    Database(rusqlite::Error),
+}
+
+impl std::fmt::Display for AcceptIncomingMessageError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Duplicate => write!(f, "Message was already received"),
+            Self::IdentityConflict => {
+                write!(f, "Message ID conflicts with stored sender or conversation")
+            }
+            Self::AuthenticatedSenderMismatch => {
+                write!(f, "Authenticated sender does not match message sender")
+            }
+            Self::Database(error) => write!(f, "Database error: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for AcceptIncomingMessageError {}
+
+impl From<rusqlite::Error> for AcceptIncomingMessageError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Database(error)
+    }
+}
+
+pub(super) fn accept_incoming_message(
+    connection: &mut Connection,
+    authenticated_sender_peer_id: &str,
+    message: &EncryptedMessageRecord,
+    received_at_utc_ms: i64,
+) -> Result<(), AcceptIncomingMessageError> {
+    if authenticated_sender_peer_id.is_empty()
+        || authenticated_sender_peer_id != message.sender_peer_id
+        || received_at_utc_ms <= 0
+    {
+        return Err(AcceptIncomingMessageError::AuthenticatedSenderMismatch);
+    }
+
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+
+    let existing: Option<(String, String)> = transaction
+        .query_row(
+            "SELECT conversation_id, sender_peer_id
+             FROM received_messages
+             WHERE message_id = ?1",
+            [&message.message_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+
+    if let Some((conversation_id, sender_peer_id)) = existing {
+        if conversation_id != message.conversation_id
+            || sender_peer_id != authenticated_sender_peer_id
+        {
+            return Err(AcceptIncomingMessageError::IdentityConflict);
+        }
+
+        return Err(AcceptIncomingMessageError::Duplicate);
+    }
+
+    transaction.execute(
+        "INSERT INTO received_messages
+         (message_id, conversation_id, sender_peer_id, received_at_utc_ms)
+         VALUES (?1, ?2, ?3, ?4)",
+        params![
+            message.message_id,
+            message.conversation_id,
+            authenticated_sender_peer_id,
+            received_at_utc_ms
+        ],
+    )?;
+
+    insert_encrypted_message(&transaction, message)?;
+
+    transaction.commit()?;
+    Ok(())
 }

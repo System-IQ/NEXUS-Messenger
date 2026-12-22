@@ -1,0 +1,33 @@
+name: NEXUS Core Build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'native/nexus_core/**'
+      - '.github/workflows/nexus-core.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/nexus_core
+
+      - name: Build NEXUS Core
+        run: cargo build --locked --manifest-path native/nexus_core/Cargo.toml
+
+      - name: Run Iroh transport test
+        run: cargo test --locked --manifest-path native/nexus_core/Cargo.toml --test iroh_transport -- --nocapture

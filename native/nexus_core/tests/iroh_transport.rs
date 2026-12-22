@@ -118,6 +118,7 @@ async fn authenticated_encrypted_message_over_real_quic() {
 
     let expected_a_id = endpoint_a.id();
     let expected_b_id = endpoint_b.id();
+    let endpoint_b_addr = endpoint_b.addr();
 
     // -------------------------------------------------
     // 5. B accepts a real QUIC connection and receives.
@@ -151,7 +152,7 @@ async fn authenticated_encrypted_message_over_real_quic() {
 
     let connection = timeout(
         Duration::from_secs(60),
-        endpoint_a.connect(expected_b_id, ALPN),
+        endpoint_a.connect(endpoint_b_addr, ALPN),
     )
     .await
     .expect("QUIC connection timed out")

@@ -8,6 +8,7 @@ name = "nexus_core"
 path = "src/lib.rs"
 
 [dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
 ed25519-dalek = { version = "2", features = ["rand_core"] }
 rand = "0.8"
 sha2 = "0.10"

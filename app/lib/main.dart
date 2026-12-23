@@ -5,62 +5,38 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'ffi/nexus_ffi.dart';
 
-
-// Top-level static functions for Isolate.run (no closure context captured)
-IdentityInfo _isolateEnsureIdentity(String dir, String pw) =>
-    NexusFfi.ensureIdentity(dir, pw);
-MyCard _isolateGetMyCard(String dir, String pw) =>
-    NexusFfi.getMyCard(dir, pw);
-void _isolateAddContact(String dir, String pw, String card, String name) =>
-    NexusFfi.addContact(dir, pw, card, name);
-List<ContactItem> _isolateListContacts(String dir) =>
-    NexusFfi.listContacts(dir);
-List<ChatMessage> _isolateListMessages(String dir, String fp) =>
-    NexusFfi.listMessages(dir, fp);
-bool _isolateSendText(String dir, String pw, String fp, String text) =>
-    NexusFfi.sendText(dir, pw, fp, text);
-Map<String, dynamic> _isolateReceiveOnce(String dir, String pw, int secs) =>
-    NexusFfi.receiveOnce(dir, pw, secs);
-
-
-// Top-level static functions for Isolate.run (no closure context captured)
-IdentityInfo _isolateEnsureIdentity(String dir, String pw) =>
-    NexusFfi.ensureIdentity(dir, pw);
-MyCard _isolateGetMyCard(String dir, String pw) =>
-    NexusFfi.getMyCard(dir, pw);
-void _isolateAddContact(String dir, String pw, String card, String name) =>
-    NexusFfi.addContact(dir, pw, card, name);
-List<ContactItem> _isolateListContacts(String dir) =>
-    NexusFfi.listContacts(dir);
-List<ChatMessage> _isolateListMessages(String dir, String fp) =>
-    NexusFfi.listMessages(dir, fp);
-bool _isolateSendText(String dir, String pw, String fp, String text) =>
-    NexusFfi.sendText(dir, pw, fp, text);
-Map<String, dynamic> _isolateReceiveOnce(String dir, String pw, int secs) =>
-    NexusFfi.receiveOnce(dir, pw, secs);
-
-
-Future<IdentityInfo> _runEnsureIdentityIsolate(String dirPath, String pw) =>
+// ── Top-level functions for Isolate.run ───────────────────────────────
+// Must be top-level or static to avoid capturing unsendable objects.
+Future<IdentityInfo> _runEnsureIdentity(String dirPath, String pw) =>
     Isolate.run(() => _isolateEnsureIdentity(dirPath, pw));
-Future<MyCard> _runGetMyCardIsolate(String dir, String pw) =>
-    _runGetMyCardIsolate(dir, pw);
-Future<List<ContactItem>> _runListContactsIsolate(String dir) =>
-    _runListContactsIsolate(dir);
-Future<void> _runAddContactIsolate(String dir, String pw, String card, String name) =>
+Future<MyCard> _runGetMyCard(String dir, String pw) =>
+    Isolate.run(() => _isolateGetMyCard(dir, pw));
+Future<List<ContactItem>> _runListContacts(String dir) =>
+    Isolate.run(() => _isolateListContacts(dir));
+Future<void> _runAddContact(String dir, String pw, String card, String name) =>
     Isolate.run(() => _isolateAddContact(dir, pw, card, name));
-Future<List<ChatMessage>> _runListMessagesIsolate(String dir, String fp) =>
-    _runListMessagesIsolate(dir, fp);
-Future<bool> _runSendTextIsolate(String dir, String pw, String fp, String text) =>
-    _runSendTextIsolate(dir, pw, fp, text);
-Future<Map<String, dynamic>> _runReceiveOnceIsolate(String dir, String pw, int secs) =>
+Future<List<ChatMessage>> _runListMessages(String dir, String fp) =>
+    Isolate.run(() => _isolateListMessages(dir, fp));
+Future<bool> _runSendText(String dir, String pw, String fp, String text) =>
+    Isolate.run(() => _isolateSendText(dir, pw, fp, text));
+Future<Map<String, dynamic>> _runReceiveOnce(String dir, String pw, int secs) =>
     Isolate.run(() => _isolateReceiveOnce(dir, pw, secs));
 
-class AppSession {
-
-
-  static String dir = '';
-  static String password = '';
-}
+// These are pure, top-level functions that only use primitives.
+IdentityInfo _isolateEnsureIdentity(String dir, String pw) =>
+    NexusFfi.ensureIdentity(dir, pw);
+MyCard _isolateGetMyCard(String dir, String pw) =>
+    NexusFfi.getMyCard(dir, pw);
+void _isolateAddContact(String dir, String pw, String card, String name) =>
+    NexusFfi.addContact(dir, pw, card, name);
+List<ContactItem> _isolateListContacts(String dir) =>
+    NexusFfi.listContacts(dir);
+List<ChatMessage> _isolateListMessages(String dir, String fp) =>
+    NexusFfi.listMessages(dir, fp);
+bool _isolateSendText(String dir, String pw, String fp, String text) =>
+    NexusFfi.sendText(dir, pw, fp, text);
+Map<String, dynamic> _isolateReceiveOnce(String dir, String pw, int secs) =>
+    NexusFfi.receiveOnce(dir, pw, secs);
 
 String _shortError(String s) {
   final lines = s.split('\n').take(3).join('\n');
@@ -94,6 +70,11 @@ void main() {
     );
   };
   runApp(const NexusApp());
+}
+
+class AppSession {
+  static String dir = '';
+  static String password = '';
 }
 
 class NexusApp extends StatelessWidget {
@@ -163,10 +144,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   Future<void> _submit() async {
     setState(() { _busy = true; _err = null; });
     try {
-      final dirPath = (await getApplicationDocumentsDirectory()).path;
+      final dir = await getApplicationDocumentsDirectory();
       final pw = _pw.text;
-      final info = await _runEnsureIdentityIsolate(dirPath, pw);
-      AppSession.dir = dirPath;
+      final info = await _runEnsureIdentity(dir.path, pw);
+      AppSession.dir = dir.path;
       AppSession.password = pw;
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
@@ -258,7 +239,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
     try {
       final dir = AppSession.dir;
       final pw = AppSession.password;
-      final card = await _runGetMyCardIsolate(dir, pw);
+      final card = await _runGetMyCard(dir, pw);
       if (mounted) setState(() => _card = card);
     } catch (e) {
       if (mounted) setState(() => _cardErr = e.toString());
@@ -356,7 +337,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
   Future<void> _reload() async {
     try {
       final dir = AppSession.dir;
-      final list = await _runListContactsIsolate(dir);
+      final list = await _runListContacts(dir);
       if (!mounted) return;
       setState(() {
         _contacts = list;
@@ -422,9 +403,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
                         final pw = AppSession.password;
                         final cardJson = cardC.text.trim();
                         final name = nameC.text.trim().isEmpty ? 'صديق' : nameC.text.trim();
-                        await Isolate.run(
-                          () => _isolateAddContact(dir, pw, cardJson, name),
-                        );
+                        await _runAddContact(dir, pw, cardJson, name);
                         if (ctx.mounted) Navigator.pop(ctx);
                         _reload();
                       } catch (e) {
@@ -529,7 +508,7 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       final dir = AppSession.dir;
       final fp = widget.contact.fingerprint;
-      final m = await _runListMessagesIsolate(dir, fp);
+      final m = await _runListMessages(dir, fp);
       if (mounted) setState(() => _msgs = m);
     } catch (_) {}
   }
@@ -542,7 +521,7 @@ class _ChatScreenState extends State<ChatScreen> {
       final dir = AppSession.dir;
       final pw = AppSession.password;
       final fp = widget.contact.fingerprint;
-      await _runSendTextIsolate(dir, pw, fp, text);
+      await _runSendText(dir, pw, fp, text);
       _msgC.clear();
       await _reload();
       if (mounted) {
@@ -567,7 +546,7 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       final dir = AppSession.dir;
       final pw = AppSession.password;
-      final res = await _runReceiveOnceIsolate(dir, pw, 20);
+      final res = await _runReceiveOnce(dir, pw, 20);
       if (res['ok'] == true && res['received'] == true) {
         await _reload();
         if (mounted) {

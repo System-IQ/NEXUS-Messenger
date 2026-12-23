@@ -1,3 +1,4 @@
+pub mod olm;
 pub mod handshake;
 pub mod key_exchange;
 pub mod message;

@@ -20,3 +20,4 @@ zeroize = "1.8"
 
 iroh = "=1.7.0"
 tokio = { version = "1.44.1", features = ["macros", "rt-multi-thread", "time", "net", "io-util", "sync"] }
+vodozemac = "0.12.0"

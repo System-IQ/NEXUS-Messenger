@@ -42,10 +42,10 @@ async fn olm_prekey_and_normal_over_real_quic() -> Result<(), Box<dyn std::error
     // 1. Two Olm accounts
     // --------------------------------------------------
     let alice = OlmAccount::new();
+    let alice_identity_key = alice.curve25519_key();
     let mut bob = OlmAccount::new();
     bob.generate_one_time_keys(1);
     let bob_otk = bob.first_one_time_key().expect("bob otk");
-    let bob_identity_key = bob.curve25519_key();
 
     // --------------------------------------------------
     // 2. Alice creates outbound session
@@ -92,7 +92,7 @@ async fn olm_prekey_and_normal_over_real_quic() -> Result<(), Box<dyn std::error
             _ => panic!("expected PreKey"),
         };
         let (mut bob_sess, d1) = bob
-            .create_inbound_session(bob_identity_key, &prekey)
+            .create_inbound_session(alice_identity_key, &prekey)
             .expect("inbound");
 
         // Stream 2: Normal

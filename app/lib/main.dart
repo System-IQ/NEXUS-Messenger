@@ -1,8 +1,14 @@
 import 'dart:async';
+import 'dart:isolate';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'ffi/nexus_ffi.dart';
+
+class AppSession {
+  static String dir = '';
+  static String password = '';
+}
 
 void main() => runApp(const NexusApp());
 
@@ -29,31 +35,29 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   void initState() {
     super.initState();
-    Timer(const Duration(milliseconds: 1200), () {
-      if (mounted) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const OnboardingScreen()),
-        );
-      }
+    Timer(const Duration(milliseconds: 900), () {
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => const OnboardingScreen()),
+      );
     });
   }
-
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return const Scaffold(
       backgroundColor: Colors.black,
       body: Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.lock, size: 72, color: Colors.white),
-            const SizedBox(height: 24),
-            const Text('NEXUS',
-                style: TextStyle(fontSize: 36, fontWeight: FontWeight.bold,
-                    letterSpacing: 8, color: Colors.white)),
-            const SizedBox(height: 8),
-            Text('Mini • 1:1 E2EE',
-                style: TextStyle(fontSize: 12, color: Colors.grey[500], letterSpacing: 2)),
+            Icon(Icons.lock, size: 72, color: Colors.white),
+            SizedBox(height: 24),
+            Text('NEXUS', style: TextStyle(
+              fontSize: 36, fontWeight: FontWeight.bold,
+              letterSpacing: 8, color: Colors.white)),
+            SizedBox(height: 8),
+            Text('Mini • 1:1 E2EE', style: TextStyle(
+              fontSize: 12, color: Colors.grey, letterSpacing: 2)),
           ],
         ),
       ),
@@ -68,21 +72,27 @@ class OnboardingScreen extends StatefulWidget {
 }
 
 class _OnboardingScreenState extends State<OnboardingScreen> {
-  final _passwordController = TextEditingController();
+  final _pw = TextEditingController();
   bool _busy = false;
-  String? _error;
+  String? _err;
 
   Future<void> _submit() async {
-    setState(() { _busy = true; _error = null; });
+    setState(() { _busy = true; _err = null; });
     try {
       final dir = await getApplicationDocumentsDirectory();
-      final info = NexusFfi.ensureIdentity(dir.path, _passwordController.text);
+      final pw = _pw.text;
+      final info = await Isolate.run(() => NexusFfi.ensureIdentity(dir.path, pw));
+      AppSession.dir = dir.path;
+      AppSession.password = pw;
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (_) => IdentityScreen(info: info)),
       );
     } catch (e) {
-      setState(() { _error = e.toString().replaceFirst('Exception: ', ''); _busy = false; });
+      setState(() {
+        _err = e.toString().replaceFirst('Exception: ', '');
+        _busy = false;
+      });
     }
   }
 
@@ -92,50 +102,48 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       backgroundColor: Colors.black,
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(32.0),
+          padding: const EdgeInsets.all(32),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Icon(Icons.fingerprint, size: 96, color: Colors.white),
-              const SizedBox(height: 32),
+              const SizedBox(height: 24),
               const Text('هويتك الرقمية',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Colors.white)),
-              const SizedBox(height: 16),
-              Text('أدخل كلمة مرور قوية.\nتُشفَّر بها هويتك على القرص (Argon2id + XChaCha20).',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 14, color: Colors.grey[400], height: 1.5)),
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Colors.white)),
+              const SizedBox(height: 12),
+              Text('كلمة مرور 12+ حرفًا.\nتُشفَّر بها هويتك على القرص\n(Argon2id + XChaCha20).',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: Colors.grey[400], height: 1.5)),
               const SizedBox(height: 32),
               TextField(
-                controller: _passwordController,
+                controller: _pw,
                 obscureText: true,
                 enabled: !_busy,
-                style: const TextStyle(color: Colors.white),
                 decoration: InputDecoration(
                   labelText: 'كلمة المرور (12 حرفًا على الأقل)',
-                  labelStyle: TextStyle(color: Colors.grey[500]),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                 ),
               ),
-              if (_error != null) ...[
-                const SizedBox(height: 16),
-                Text(_error!,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.redAccent, fontSize: 13)),
+              if (_err != null) ...[
+                const SizedBox(height: 12),
+                Text(_err!, textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.redAccent)),
               ],
               const SizedBox(height: 24),
               FilledButton(
                 style: FilledButton.styleFrom(
                   backgroundColor: Colors.white,
                   foregroundColor: Colors.black,
-                  padding: const EdgeInsets.symmetric(vertical: 18),
+                  padding: const EdgeInsets.symmetric(vertical: 16),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
                 onPressed: _busy ? null : _submit,
                 child: _busy
-                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Text('متابعة', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    ? const SizedBox(width: 20, height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Text('متابعة', style: TextStyle(fontWeight: FontWeight.bold)),
               ),
             ],
           ),
@@ -145,60 +153,440 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 }
 
-class IdentityScreen extends StatelessWidget {
+class IdentityScreen extends StatefulWidget {
   final IdentityInfo info;
   const IdentityScreen({super.key, required this.info});
+  @override
+  State<IdentityScreen> createState() => _IdentityScreenState();
+}
+
+class _IdentityScreenState extends State<IdentityScreen> {
+  MyCard? _card;
+  String? _cardErr;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCard();
+  }
+
+  Future<void> _loadCard() async {
+    try {
+      final dir = AppSession.dir;
+      final pw = AppSession.password;
+      final card = await Isolate.run(() => NexusFfi.getMyCard(dir, pw));
+      if (mounted) setState(() => _card = card);
+    } catch (e) {
+      if (mounted) setState(() => _cardErr = e.toString());
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final fp = info.fingerprintHex;
-    final pk = info.publicKeyHex;
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(backgroundColor: Colors.black,
-          title: const Text('هويتك', style: TextStyle(color: Colors.white))),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(24),
-          children: [
-            Icon(info.created ? Icons.check_circle : Icons.lock_open,
-                size: 72, color: info.created ? Colors.greenAccent : Colors.white),
-            const SizedBox(height: 16),
-            Text(info.created ? 'تم إنشاء هويتك' : 'تم تحميل هويتك',
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white)),
-            const SizedBox(height: 32),
-            const Text('البصمة (SHA-256):',
-                style: TextStyle(color: Colors.grey, fontSize: 12)),
-            const SizedBox(height: 8),
-            SelectableText(fp,
-                style: const TextStyle(fontFamily: 'monospace', color: Colors.white, fontSize: 13)),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: fp));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('تم النسخ'), duration: Duration(seconds: 1)),
-                  );
-                },
-                icon: const Icon(Icons.copy, size: 16),
-                label: const Text('نسخ'),
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        title: const Text('هويتك'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          const Icon(Icons.verified_user, size: 64, color: Colors.greenAccent),
+          const SizedBox(height: 8),
+          Text(widget.info.created ? 'تم إنشاء هويتك' : 'تم تحميل هويتك',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 20),
+          const Text('البصمة (SHA-256):', style: TextStyle(color: Colors.grey, fontSize: 12)),
+          const SizedBox(height: 4),
+          SelectableText(widget.info.fingerprintHex,
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
+          const SizedBox(height: 20),
+          if (_cardErr != null)
+            Text(_cardErr!, style: const TextStyle(color: Colors.redAccent)),
+          if (_card == null && _cardErr == null)
+            const Center(child: Padding(
+              padding: EdgeInsets.all(20),
+              child: CircularProgressIndicator(),
+            )),
+          if (_card != null) ...[
+            const Text('Node ID (Iroh):', style: TextStyle(color: Colors.grey, fontSize: 12)),
+            const SizedBox(height: 4),
+            SelectableText(_card!.endpointId,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 11, color: Colors.white70)),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: Colors.black,
+                padding: const EdgeInsets.symmetric(vertical: 14),
               ),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: _card!.rawJson));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('تم نسخ بطاقتك — أرسلها لصديقك')),
+                );
+              },
+              icon: const Icon(Icons.copy),
+              label: const Text('نسخ بطاقة الاتصال (JSON)'),
             ),
-            const SizedBox(height: 24),
-            const Text('المفتاح العام:',
-                style: TextStyle(color: Colors.grey, fontSize: 12)),
-            const SizedBox(height: 8),
-            SelectableText(pk,
-                style: const TextStyle(fontFamily: 'monospace', color: Colors.white70, fontSize: 12)),
-            const SizedBox(height: 48),
-            Text('الخطوة التالية: ربط النواة بـ Iroh للمحادثات (Phase 4.5)',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey[600], fontSize: 12)),
+          ],
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+            ),
+            onPressed: () async {
+              await Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const ContactsScreen()),
+              );
+              _loadCard();
+            },
+            icon: const Icon(Icons.contacts),
+            label: const Text('جهات الاتصال والمحادثات'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ContactsScreen extends StatefulWidget {
+  const ContactsScreen({super.key});
+  @override
+  State<ContactsScreen> createState() => _ContactsScreenState();
+}
+
+class _ContactsScreenState extends State<ContactsScreen> {
+  List<ContactItem> _contacts = [];
+  String? _err;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  Future<void> _reload() async {
+    try {
+      final dir = AppSession.dir;
+      final list = await Isolate.run(() => NexusFfi.listContacts(dir));
+      if (!mounted) return;
+      setState(() {
+        _contacts = list;
+        _err = null;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _err = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _addDialog() async {
+    final nameC = TextEditingController();
+    final cardC = TextEditingController();
+    bool busy = false;
+    String? err;
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
+          title: const Text('إضافة جهة اتصال'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameC,
+                  decoration: const InputDecoration(labelText: 'الاسم'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: cardC,
+                  maxLines: 5,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+                  decoration: const InputDecoration(
+                    labelText: 'ألصق بطاقة الاتصال (JSON)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                if (err != null) ...[
+                  const SizedBox(height: 8),
+                  Text(err!, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setSt(() { busy = true; err = null; });
+                      try {
+                        final dir = AppSession.dir;
+                        final pw = AppSession.password;
+                        final cardJson = cardC.text.trim();
+                        final name = nameC.text.trim().isEmpty ? 'صديق' : nameC.text.trim();
+                        await Isolate.run(
+                          () => NexusFfi.addContact(dir, pw, cardJson, name),
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        _reload();
+                      } catch (e) {
+                        setSt(() {
+                          busy = false;
+                          err = e.toString().replaceFirst('Exception: ', '');
+                        });
+                      }
+                    },
+              child: busy
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('إضافة'),
+            ),
           ],
         ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        title: const Text('جهات الاتصال'),
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: _addDialog,
+        child: const Icon(Icons.add),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _err != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Text(_err!, style: const TextStyle(color: Colors.redAccent)),
+                  ),
+                )
+              : _contacts.isEmpty
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(40),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.contacts, size: 64, color: Colors.grey),
+                            SizedBox(height: 16),
+                            Text(
+                              'لا توجد جهات اتصال\n\nأضف بطاقة صديقك بالضغط على +\nأدناه',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: Colors.grey),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
+                      itemCount: _contacts.length,
+                      itemBuilder: (_, i) {
+                        final c = _contacts[i];
+                        return ListTile(
+                          leading: const Icon(Icons.person, color: Colors.white),
+                          title: Text(c.name),
+                          subtitle: Text(
+                            c.fingerprint.substring(0, 20) + '…',
+                            style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+                          ),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => ChatScreen(contact: c),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+    );
+  }
+}
+
+class ChatScreen extends StatefulWidget {
+  final ContactItem contact;
+  const ChatScreen({super.key, required this.contact});
+  @override
+  State<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends State<ChatScreen> {
+  final _msgC = TextEditingController();
+  List<ChatMessage> _msgs = [];
+  bool _sending = false;
+  bool _receiving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  Future<void> _reload() async {
+    try {
+      final dir = AppSession.dir;
+      final fp = widget.contact.fingerprint;
+      final m = await Isolate.run(() => NexusFfi.listMessages(dir, fp));
+      if (mounted) setState(() => _msgs = m);
+    } catch (_) {}
+  }
+
+  Future<void> _send() async {
+    final text = _msgC.text.trim();
+    if (text.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    try {
+      final dir = AppSession.dir;
+      final pw = AppSession.password;
+      final fp = widget.contact.fingerprint;
+      await Isolate.run(() => NexusFfi.sendText(dir, pw, fp, text));
+      _msgC.clear();
+      await _reload();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم التسليم ✓✓'), duration: Duration(seconds: 2)),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _receive() async {
+    if (_receiving) return;
+    setState(() => _receiving = true);
+    try {
+      final dir = AppSession.dir;
+      final pw = AppSession.password;
+      final res = await Isolate.run(() => NexusFfi.receiveOnce(dir, pw, 20));
+      if (res['ok'] == true && res['received'] == true) {
+        await _reload();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('وصلت رسالة جديدة ✓')),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _receiving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        title: Text(widget.contact.name),
+        actions: [
+          IconButton(
+            onPressed: _receiving ? null : _receive,
+            icon: _receiving
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.download),
+            tooltip: 'استقبال (20 ثانية)',
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: _msgs.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(40),
+                      child: Text(
+                        'لا رسائل بعد.\n\nاضغط 📥 في الأعلى للاستقبال\nأو اكتب رسالة أدناه.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.grey[600]),
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: _msgs.length,
+                    itemBuilder: (_, i) {
+                      final m = _msgs[i];
+                      final out = m.direction == 'out';
+                      return Align(
+                        alignment: out ? Alignment.centerLeft : Alignment.centerRight,
+                        child: Container(
+                          margin: const EdgeInsets.symmetric(vertical: 4),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: out ? Colors.white : Colors.grey[850],
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            m.body,
+                            style: TextStyle(color: out ? Colors.black : Colors.white),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: Colors.grey[900],
+              border: Border(top: BorderSide(color: Colors.grey[800]!)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _msgC,
+                    enabled: !_sending,
+                    decoration: InputDecoration(
+                      hintText: 'اكتب رسالة…',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  onPressed: _sending ? null : _send,
+                  icon: _sending
+                      ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.send, color: Colors.white),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

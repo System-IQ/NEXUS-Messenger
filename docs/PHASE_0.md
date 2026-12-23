@@ -12,5 +12,12 @@ Installable APK that opens and shows splash screen.
 - [ ] App launches, shows "NEXUS" and "Private. Connected. Yours."
 - [ ] No crash on start
 
+## Known limitations
+
+- **Flutter 3.47+ deprecates `package:flutter/material.dart`** in favor of
+  `package:material_ui/material_ui.dart`. Migration is deferred until
+  `material_ui` stabilizes as a separate package. Current code uses
+  `// ignore_for_file: deprecated_member_use` with explanatory comments.
+
 ## Not in Phase 0
 No identity, no network, no DB, no encryption, no navigation.

@@ -1,3 +1,6 @@
+// Flutter 3.47+ deprecates package:flutter/material.dart.
+// Migration to package:material_ui deferred until stable.
+// ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import '../../../core/theme/nexus_colors.dart';
 
@@ -6,13 +9,13 @@ class SplashScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return const Scaffold(
       backgroundColor: NexusColors.background,
       body: Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Text(
+            Text(
               'NEXUS',
               style: TextStyle(
                 fontSize: 48,
@@ -21,8 +24,8 @@ class SplashScreen extends StatelessWidget {
                 letterSpacing: 4,
               ),
             ),
-            const SizedBox(height: 16),
-            const Text(
+            SizedBox(height: 16),
+            Text(
               'Private. Connected. Yours.',
               style: TextStyle(
                 fontSize: 16,
@@ -30,8 +33,8 @@ class SplashScreen extends StatelessWidget {
                 letterSpacing: 1.5,
               ),
             ),
-            const SizedBox(height: 48),
-            const CircularProgressIndicator(
+            SizedBox(height: 48),
+            CircularProgressIndicator(
               color: NexusColors.primary,
             ),
           ],

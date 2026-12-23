@@ -101,3 +101,10 @@ impl OlmAccount {
         Ok(Self { inner: account })
     }
 }
+
+impl OlmAccount {
+    /// Return all unconsumed one-time keys.
+    pub fn one_time_keys(&self) -> Vec<Curve25519PublicKey> {
+        self.inner.one_time_keys().values().copied().collect()
+    }
+}

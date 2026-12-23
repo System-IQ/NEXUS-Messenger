@@ -188,15 +188,20 @@ impl DeliveryService {
     ) -> Result<usize, DeliveryError> {
         let pending = outbox.list_pending().map_err(|e| DeliveryError::Storage(e.to_string()))?;
         let mut sent = 0usize;
+        let mut held = Vec::new();
         for row in pending {
             let bundle = PrekeyBundle::from_parts(row.recipient_curve, row.recipient_otk, row.bundle_signature);
             if bundle.verify(&row.recipient_ed25519).is_err() { continue; }
             let res = self.send_first(peer_addr.clone(), &bundle, &row.recipient_ed25519, &row.plaintext).await;
-            if res.is_ok() {
+            if let Ok(pair) = res {
                 outbox.mark_sent(&row.id).map_err(|e| DeliveryError::Storage(e.to_string()))?;
                 sent += 1;
+                held.push(pair);
             }
         }
+        // Give the peer time to consume stream data before closing connections.
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        drop(held);
         Ok(sent)
     }
 }

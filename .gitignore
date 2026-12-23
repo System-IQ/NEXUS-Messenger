@@ -35,3 +35,4 @@ artifacts/
 *.apk
 *.aab
 *.ipa
+rust/src/frb_generated.rs

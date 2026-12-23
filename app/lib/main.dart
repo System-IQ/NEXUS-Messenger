@@ -39,6 +39,22 @@ bool _isolateSendText(String dir, String pw, String fp, String text) =>
 Map<String, dynamic> _isolateReceiveOnce(String dir, String pw, int secs) =>
     NexusFfi.receiveOnce(dir, pw, secs);
 
+
+Future<IdentityInfo> _runEnsureIdentityIsolate(String dirPath, String pw) =>
+    Isolate.run(() => _isolateEnsureIdentity(dirPath, pw));
+Future<MyCard> _runGetMyCardIsolate(String dir, String pw) =>
+    _runGetMyCardIsolate(dir, pw);
+Future<List<ContactItem>> _runListContactsIsolate(String dir) =>
+    _runListContactsIsolate(dir);
+Future<void> _runAddContactIsolate(String dir, String pw, String card, String name) =>
+    Isolate.run(() => _isolateAddContact(dir, pw, card, name));
+Future<List<ChatMessage>> _runListMessagesIsolate(String dir, String fp) =>
+    _runListMessagesIsolate(dir, fp);
+Future<bool> _runSendTextIsolate(String dir, String pw, String fp, String text) =>
+    _runSendTextIsolate(dir, pw, fp, text);
+Future<Map<String, dynamic>> _runReceiveOnceIsolate(String dir, String pw, int secs) =>
+    Isolate.run(() => _isolateReceiveOnce(dir, pw, secs));
+
 class AppSession {
 
 
@@ -46,7 +62,39 @@ class AppSession {
   static String password = '';
 }
 
-void main() => runApp(const NexusApp());
+String _shortError(String s) {
+  final lines = s.split('\n').take(3).join('\n');
+  return lines.length > 300 ? '${lines.substring(0, 300)}…' : lines;
+}
+
+void main() {
+  ErrorWidget.builder = (FlutterErrorDetails details) {
+    return Container(
+      color: Colors.black,
+      padding: const EdgeInsets.all(16),
+      child: Center(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.error_outline, color: Colors.redAccent, size: 48),
+              const SizedBox(height: 12),
+              const Text('خطأ في العرض',
+                style: TextStyle(color: Colors.redAccent, fontSize: 16, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              Text(
+                _shortError(details.exceptionAsString()),
+                style: const TextStyle(color: Colors.white70, fontSize: 11, fontFamily: 'monospace'),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  };
+  runApp(const NexusApp());
+}
 
 class NexusApp extends StatelessWidget {
   const NexusApp({super.key});
@@ -115,10 +163,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   Future<void> _submit() async {
     setState(() { _busy = true; _err = null; });
     try {
-      final dir = await getApplicationDocumentsDirectory();
+      final dirPath = (await getApplicationDocumentsDirectory()).path;
       final pw = _pw.text;
-      final info = await Isolate.run(() => _isolateEnsureIdentity(dir.path, pw));
-      AppSession.dir = dir.path;
+      final info = await _runEnsureIdentityIsolate(dirPath, pw);
+      AppSession.dir = dirPath;
       AppSession.password = pw;
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
@@ -126,7 +174,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       );
     } catch (e) {
       setState(() {
-        _err = e.toString().replaceFirst('Exception: ', '');
+        _err = _shortError(e.toString().replaceFirst('Exception: ', ''));
         _busy = false;
       });
     }
@@ -165,7 +213,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               if (_err != null) ...[
                 const SizedBox(height: 12),
                 Text(_err!, textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.redAccent)),
+                    style: const TextStyle(color: Colors.redAccent, fontSize: 12), maxLines: 6, overflow: TextOverflow.ellipsis),
               ],
               const SizedBox(height: 24),
               FilledButton(
@@ -210,7 +258,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
     try {
       final dir = AppSession.dir;
       final pw = AppSession.password;
-      final card = await Isolate.run(() => _isolateGetMyCard(dir, pw));
+      final card = await _runGetMyCardIsolate(dir, pw);
       if (mounted) setState(() => _card = card);
     } catch (e) {
       if (mounted) setState(() => _cardErr = e.toString());
@@ -240,7 +288,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
             style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
           const SizedBox(height: 20),
           if (_cardErr != null)
-            Text(_cardErr!, style: const TextStyle(color: Colors.redAccent)),
+            Text(_shortError(_cardErr!), style: const TextStyle(color: Colors.redAccent, fontSize: 12), maxLines: 6, overflow: TextOverflow.ellipsis),
           if (_card == null && _cardErr == null)
             const Center(child: Padding(
               padding: EdgeInsets.all(20),
@@ -308,7 +356,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
   Future<void> _reload() async {
     try {
       final dir = AppSession.dir;
-      final list = await Isolate.run(() => _isolateListContacts(dir));
+      final list = await _runListContactsIsolate(dir);
       if (!mounted) return;
       setState(() {
         _contacts = list;
@@ -481,7 +529,7 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       final dir = AppSession.dir;
       final fp = widget.contact.fingerprint;
-      final m = await Isolate.run(() => _isolateListMessages(dir, fp));
+      final m = await _runListMessagesIsolate(dir, fp);
       if (mounted) setState(() => _msgs = m);
     } catch (_) {}
   }
@@ -494,7 +542,7 @@ class _ChatScreenState extends State<ChatScreen> {
       final dir = AppSession.dir;
       final pw = AppSession.password;
       final fp = widget.contact.fingerprint;
-      await Isolate.run(() => _isolateSendText(dir, pw, fp, text));
+      await _runSendTextIsolate(dir, pw, fp, text);
       _msgC.clear();
       await _reload();
       if (mounted) {
@@ -519,7 +567,7 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       final dir = AppSession.dir;
       final pw = AppSession.password;
-      final res = await Isolate.run(() => _isolateReceiveOnce(dir, pw, 20));
+      final res = await _runReceiveOnceIsolate(dir, pw, 20);
       if (res['ok'] == true && res['received'] == true) {
         await _reload();
         if (mounted) {

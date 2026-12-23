@@ -43,7 +43,7 @@ jobs:
         run: cargo install cargo-ndk
 
       - name: Install flutter_rust_bridge_codegen
-        run: cargo install flutter_rust_bridge_codegen --version 2.13.0 --locked
+        run: cargo install flutter_rust_bridge_codegen --version 2.11.1 --locked
 
       - name: Get dependencies
         run: flutter pub get
@@ -63,6 +63,30 @@ jobs:
             rm -f rust/src/api/simple.rs
             rm -f lib/src/rust/api/simple.dart
             flutter pub get
+          fi
+
+      - name: Patch cargokit for Gradle 9 (ExecOperations)
+        run: |
+          PLUGIN="rust_builder/cargokit/gradle/plugin.gradle"
+          if [ -f "$PLUGIN" ]; then
+            python3 -c '
+import sys
+p = "rust_builder/cargokit/gradle/plugin.gradle"
+s = open(p).read()
+if "import org.gradle.process.ExecOperations" not in s:
+    s = "import org.gradle.process.ExecOperations\n" + s
+if "@Inject abstract ExecOperations getExecOperations()" not in s:
+    s = s.replace("abstract class CargoKitBuildTask extends DefaultTask {",
+                  "abstract class CargoKitBuildTask extends DefaultTask {\n    @Inject abstract ExecOperations getExecOperations()")
+s = s.replace("project.exec {", "execOperations.exec {")
+open(p, "w").write(s)
+print("Patched", p)
+'
+            echo "=== Patched plugin.gradle ==="
+            head -20 "$PLUGIN"
+          else
+            echo "ERROR: plugin.gradle not found"
+            exit 1
           fi
 
       - name: Generate FFI bindings

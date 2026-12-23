@@ -30,6 +30,9 @@ jobs:
       - name: pub get
         run: flutter pub get
 
+      - name: Accept Android licenses
+        run: yes | flutter doctor --android-licenses
+
       - name: analyze
         run: flutter analyze
         continue-on-error: true

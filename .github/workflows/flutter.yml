@@ -30,10 +30,14 @@ jobs:
       - name: pub get
         run: flutter pub get
 
-      - name: Accept Android SDK & NDK licenses
+      - name: Accept Android licenses & install NDK
         run: |
           export ANDROID_SDK_ROOT=/usr/local/lib/android/sdk
-          yes | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null
+          yes | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --sdk_root=$ANDROID_SDK_ROOT --licenses > /dev/null
+          yes | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --sdk_root=$ANDROID_SDK_ROOT "ndk;28.0.12433566" > /dev/null
+
+      - name: Verify NDK
+        run: ls -la /usr/local/lib/android/sdk/ndk/28.0.12433566
 
       - name: analyze
         run: flutter analyze

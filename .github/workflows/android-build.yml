@@ -48,10 +48,18 @@ jobs:
       - name: Get dependencies
         run: flutter pub get
 
-      - name: Integrate cargokit
+      - name: Integrate cargokit (if missing)
         run: |
-          flutter_rust_bridge_codegen integrate --rust-crate-dir rust
-          flutter pub get
+          if [ ! -d "rust_builder" ]; then
+            cp rust/src/lib.rs /tmp/lib.rs.bak
+            cp rust/src/api/mod.rs /tmp/mod.rs.bak
+            flutter_rust_bridge_codegen integrate --rust-crate-dir rust
+            cp /tmp/lib.rs.bak rust/src/lib.rs
+            cp /tmp/mod.rs.bak rust/src/api/mod.rs
+            rm -f lib/src/rust/api/simple.dart
+            rm -f rust/src/api/simple.rs
+            flutter pub get
+          fi
 
       - name: Generate FFI bindings
         run: flutter_rust_bridge_codegen generate

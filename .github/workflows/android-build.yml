@@ -48,7 +48,7 @@ jobs:
       - name: Get dependencies
         run: flutter pub get
 
-      - name: Integrate cargokit (if missing)
+      - name: Integrate cargokit
         run: |
           if [ ! -d "rust_builder" ]; then
             cp lib/main.dart /tmp/main.dart.bak
@@ -65,29 +65,8 @@ jobs:
             flutter pub get
           fi
 
-      - name: Patch cargokit for Gradle 9 (ExecOperations)
-        run: |
-          PLUGIN="rust_builder/cargokit/gradle/plugin.gradle"
-          if [ -f "$PLUGIN" ]; then
-            python3 -c '
-import sys
-p = "rust_builder/cargokit/gradle/plugin.gradle"
-s = open(p).read()
-if "import org.gradle.process.ExecOperations" not in s:
-    s = "import org.gradle.process.ExecOperations\n" + s
-if "@Inject abstract ExecOperations getExecOperations()" not in s:
-    s = s.replace("abstract class CargoKitBuildTask extends DefaultTask {",
-                  "abstract class CargoKitBuildTask extends DefaultTask {\n    @Inject abstract ExecOperations getExecOperations()")
-s = s.replace("project.exec {", "execOperations.exec {")
-open(p, "w").write(s)
-print("Patched", p)
-'
-            echo "=== Patched plugin.gradle ==="
-            head -20 "$PLUGIN"
-          else
-            echo "ERROR: plugin.gradle not found"
-            exit 1
-          fi
+      - name: Patch cargokit for Gradle 9
+        run: bash scripts/patch_cargokit.sh
 
       - name: Generate FFI bindings
         run: flutter_rust_bridge_codegen generate

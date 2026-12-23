@@ -22,7 +22,25 @@ bool _isolateSendText(String dir, String pw, String fp, String text) =>
 Map<String, dynamic> _isolateReceiveOnce(String dir, String pw, int secs) =>
     NexusFfi.receiveOnce(dir, pw, secs);
 
+
+// Top-level static functions for Isolate.run (no closure context captured)
+IdentityInfo _isolateEnsureIdentity(String dir, String pw) =>
+    NexusFfi.ensureIdentity(dir, pw);
+MyCard _isolateGetMyCard(String dir, String pw) =>
+    NexusFfi.getMyCard(dir, pw);
+void _isolateAddContact(String dir, String pw, String card, String name) =>
+    NexusFfi.addContact(dir, pw, card, name);
+List<ContactItem> _isolateListContacts(String dir) =>
+    NexusFfi.listContacts(dir);
+List<ChatMessage> _isolateListMessages(String dir, String fp) =>
+    NexusFfi.listMessages(dir, fp);
+bool _isolateSendText(String dir, String pw, String fp, String text) =>
+    NexusFfi.sendText(dir, pw, fp, text);
+Map<String, dynamic> _isolateReceiveOnce(String dir, String pw, int secs) =>
+    NexusFfi.receiveOnce(dir, pw, secs);
+
 class AppSession {
+
 
   static String dir = '';
   static String password = '';

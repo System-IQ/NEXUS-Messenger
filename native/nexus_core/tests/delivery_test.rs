@@ -59,12 +59,17 @@ async fn run_delivery() -> Result<(), Box<dyn std::error::Error>> {
 
 #[test]
 fn envelope_round_trip() {
+    use nexus_core::crypto::olm::OlmAccount;
     use nexus_core::delivery::Envelope;
-    use vodozemac::Curve25519PublicKey;
 
-    let key = Curve25519PublicKey::from_slice(&[1u8; 32]).unwrap();
-    let fake_msg = vodozemac::olm::OlmMessage::from_parts(1, &[2u8; 40]).unwrap();
-    let env = Envelope::from_olm(&key, &fake_msg);
+    let alice = OlmAccount::new();
+    let mut bob = OlmAccount::new();
+    bob.generate_one_time_keys(1);
+    let otk = bob.first_one_time_key().unwrap();
+    let mut session = alice.create_outbound_session(bob.curve25519_key(), otk).unwrap();
+    let real_msg = session.encrypt(b"hello").unwrap();
+
+    let env = Envelope::from_olm(&alice.curve25519_key(), &real_msg);
     let wire = env.encode();
     let decoded = Envelope::decode(&wire).unwrap();
     assert_eq!(decoded.encode(), wire);

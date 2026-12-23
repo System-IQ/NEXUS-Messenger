@@ -1,32 +1,20 @@
+// Flutter 3.47+ deprecates package:flutter/material.dart.
+// ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
-import 'package:nexus/src/rust/api/nexus.dart';
 import '../../../core/theme/nexus_colors.dart';
 
-class SplashScreen extends StatefulWidget {
+class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
 
   @override
-  State<SplashScreen> createState() => _SplashScreenState();
-}
-
-class _SplashScreenState extends State<SplashScreen> {
-  String? _ffiResult;
-
-  void _testFfi() {
-    setState(() {
-      _ffiResult = greet(name: 'NEXUS');
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return const Scaffold(
       backgroundColor: NexusColors.background,
       body: Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Text(
+            Text(
               'NEXUS',
               style: TextStyle(
                 fontSize: 48,
@@ -35,8 +23,8 @@ class _SplashScreenState extends State<SplashScreen> {
                 letterSpacing: 4,
               ),
             ),
-            const SizedBox(height: 16),
-            const Text(
+            SizedBox(height: 16),
+            Text(
               'Private. Connected. Yours.',
               style: TextStyle(
                 fontSize: 16,
@@ -44,25 +32,10 @@ class _SplashScreenState extends State<SplashScreen> {
                 letterSpacing: 1.5,
               ),
             ),
-            const SizedBox(height: 48),
-            ElevatedButton(
-              onPressed: _testFfi,
-              child: const Text('Test Rust FFI'),
+            SizedBox(height: 48),
+            CircularProgressIndicator(
+              color: NexusColors.primary,
             ),
-            if (_ffiResult != null) ...[
-              const SizedBox(height: 24),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Text(
-                  _ffiResult!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: NexusColors.success,
-                    fontSize: 14,
-                  ),
-                ),
-              ),
-            ],
           ],
         ),
       ),

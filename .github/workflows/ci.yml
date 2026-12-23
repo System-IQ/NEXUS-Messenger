@@ -14,11 +14,7 @@ jobs:
         with:
           channel: 'stable'
           cache: true
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install flutter_rust_bridge_codegen
-        run: cargo install flutter_rust_bridge_codegen --version 2.11.1 --locked
       - run: flutter pub get
-      - run: flutter_rust_bridge_codegen generate
       - run: dart format --output=none --set-exit-if-changed lib test
       - run: flutter analyze
       - run: flutter test
@@ -27,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: rust
+        working-directory: native/nexus_core
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

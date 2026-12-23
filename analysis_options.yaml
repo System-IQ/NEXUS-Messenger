@@ -1,9 +1,5 @@
 include: package:flutter_lints/flutter.yaml
 
-analyzer:
-  exclude:
-    - lib/src/rust/**
-
 linter:
   rules:
     prefer_const_constructors: true

@@ -6,29 +6,46 @@ on:
   pull_request:
 
 jobs:
-  flutter:
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
           cache: true
-      - run: flutter pub get
-      - run: dart format --output=none --set-exit-if-changed lib test
-      - run: flutter analyze
-      - run: flutter test
 
-  rust:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: native/nexus_core
-    steps:
-      - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+
+      - name: Install flutter_rust_bridge_codegen
+        run: cargo install flutter_rust_bridge_codegen --version 2.11.1 --locked
+
+      - name: Install Dart dependencies
+        run: flutter pub get
+
+      - name: Generate FFI bindings
+        run: flutter_rust_bridge_codegen generate
+
+      - name: Format Dart
+        run: dart format --output=none --set-exit-if-changed lib test
+
+      - name: Analyze Dart
+        run: flutter analyze
+
+      - name: Flutter tests
+        run: flutter test
+
+      - name: Format Rust
+        working-directory: rust
+        run: cargo fmt --check
+
+      - name: Clippy Rust
+        working-directory: rust
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Rust tests
+        working-directory: rust
+        run: cargo test

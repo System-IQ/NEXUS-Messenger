@@ -36,3 +36,5 @@ artifacts/
 *.aab
 *.ipa
 rust/src/frb_generated.rs
+rust/target/
+target/

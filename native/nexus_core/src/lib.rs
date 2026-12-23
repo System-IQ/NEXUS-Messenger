@@ -1,3 +1,4 @@
+pub mod contacts;
 pub mod ffi;
 pub mod delivery;
 pub mod prekeys;

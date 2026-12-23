@@ -1,4 +1,5 @@
 pub mod envelope;
+pub mod outbox;
 
 use crate::crypto::olm::OlmSession;
 use crate::prekeys::PrekeyBundle;
@@ -10,12 +11,14 @@ use vodozemac::olm::OlmMessage;
 use vodozemac::Curve25519PublicKey;
 
 pub use envelope::{Envelope, EnvelopeError};
+pub use outbox::{OutboxStore, PendingRow};
 
 #[derive(Debug)]
 pub enum DeliveryError {
     Envelope(EnvelopeError),
     Crypto(String),
     Transport(String),
+    Storage(String),
     ExpectedPreKey,
     BundleVerificationFailed,
     InvalidBundleKey,
@@ -27,6 +30,7 @@ impl std::fmt::Display for DeliveryError {
             DeliveryError::Envelope(e) => write!(f, "envelope: {:?}", e),
             DeliveryError::Crypto(s) => write!(f, "crypto: {}", s),
             DeliveryError::Transport(s) => write!(f, "transport: {}", s),
+            DeliveryError::Storage(s) => write!(f, "storage: {}", s),
             DeliveryError::ExpectedPreKey => write!(f, "expected PreKey message"),
             DeliveryError::BundleVerificationFailed => write!(f, "bundle verification failed"),
             DeliveryError::InvalidBundleKey => write!(f, "invalid bundle key"),
@@ -154,5 +158,45 @@ impl DeliveryService {
         let plaintext = session.decrypt(&olm_msg)
             .map_err(|e| DeliveryError::Crypto(e.to_string()))?;
         Ok(plaintext)
+    }
+
+    pub fn queue_send(
+        &self,
+        outbox: &OutboxStore,
+        peer_bundle: &PrekeyBundle,
+        peer_ed25519: &[u8; 32],
+        plaintext: &[u8],
+    ) -> Result<String, DeliveryError> {
+        peer_bundle.verify(peer_ed25519)?;
+        let id = OutboxStore::new_id();
+        let row = PendingRow {
+            id: id.clone(),
+            recipient_ed25519: *peer_ed25519,
+            recipient_curve: *peer_bundle.identity_key(),
+            recipient_otk: *peer_bundle.one_time_key(),
+            bundle_signature: *peer_bundle.signature(),
+            plaintext: plaintext.to_vec(),
+        };
+        outbox.insert_pending(&row).map_err(|e| DeliveryError::Storage(e.to_string()))?;
+        Ok(id)
+    }
+
+    pub async fn resume_pending(
+        &self,
+        outbox: &OutboxStore,
+        peer_addr: EndpointAddr,
+    ) -> Result<usize, DeliveryError> {
+        let pending = outbox.list_pending().map_err(|e| DeliveryError::Storage(e.to_string()))?;
+        let mut sent = 0usize;
+        for row in pending {
+            let bundle = PrekeyBundle::from_parts(row.recipient_curve, row.recipient_otk, row.bundle_signature);
+            if bundle.verify(&row.recipient_ed25519).is_err() { continue; }
+            let res = self.send_first(peer_addr.clone(), &bundle, &row.recipient_ed25519, &row.plaintext).await;
+            if res.is_ok() {
+                outbox.mark_sent(&row.id).map_err(|e| DeliveryError::Storage(e.to_string()))?;
+                sent += 1;
+            }
+        }
+        Ok(sent)
     }
 }

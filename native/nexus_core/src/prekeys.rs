@@ -54,3 +54,9 @@ impl PrekeyBundle {
         buf
     }
 }
+
+impl PrekeyBundle {
+    pub fn from_parts(identity_key: [u8; 32], one_time_key: [u8; 32], signature: [u8; 64]) -> Self {
+        Self { identity_key, one_time_key, signature }
+    }
+}

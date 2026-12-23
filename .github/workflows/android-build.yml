@@ -56,8 +56,8 @@ jobs:
             flutter_rust_bridge_codegen integrate --rust-crate-dir rust
             cp /tmp/lib.rs.bak rust/src/lib.rs
             cp /tmp/mod.rs.bak rust/src/api/mod.rs
-            rm -f lib/src/rust/api/simple.dart
             rm -f rust/src/api/simple.rs
+            rm -f lib/src/rust/api/simple.dart
             flutter pub get
           fi
 

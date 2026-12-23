@@ -1,21 +1,32 @@
-// Flutter 3.47+ deprecates package:flutter/material.dart.
-// Migration to package:material_ui deferred until stable.
-// ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:nexus/src/rust/api/nexus.dart';
 import '../../../core/theme/nexus_colors.dart';
 
-class SplashScreen extends StatelessWidget {
+class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
   @override
+  State<SplashScreen> createState() => _SplashScreenState();
+}
+
+class _SplashScreenState extends State<SplashScreen> {
+  String? _ffiResult;
+
+  void _testFfi() {
+    setState(() {
+      _ffiResult = greet(name: 'NEXUS');
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return const Scaffold(
+    return Scaffold(
       backgroundColor: NexusColors.background,
       body: Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text(
+            const Text(
               'NEXUS',
               style: TextStyle(
                 fontSize: 48,
@@ -24,8 +35,8 @@ class SplashScreen extends StatelessWidget {
                 letterSpacing: 4,
               ),
             ),
-            SizedBox(height: 16),
-            Text(
+            const SizedBox(height: 16),
+            const Text(
               'Private. Connected. Yours.',
               style: TextStyle(
                 fontSize: 16,
@@ -33,10 +44,25 @@ class SplashScreen extends StatelessWidget {
                 letterSpacing: 1.5,
               ),
             ),
-            SizedBox(height: 48),
-            CircularProgressIndicator(
-              color: NexusColors.primary,
+            const SizedBox(height: 48),
+            ElevatedButton(
+              onPressed: _testFfi,
+              child: const Text('Test Rust FFI'),
             ),
+            if (_ffiResult != null) ...[
+              const SizedBox(height: 24),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Text(
+                  _ffiResult!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: NexusColors.success,
+                    fontSize: 14,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),

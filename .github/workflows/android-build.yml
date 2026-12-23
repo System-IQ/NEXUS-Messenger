@@ -25,39 +25,45 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Bootstrap android/ folder (if missing)
-        run: |
-          if [ -d "android" ]; then
-            echo "android/ exists — skipping bootstrap"
-            exit 0
-          fi
-          mkdir -p /tmp/backup
-          cp -r lib test /tmp/backup/
-          cp pubspec.yaml analysis_options.yaml /tmp/backup/
-          flutter create --platforms=android --org com.nexus.messenger --project-name nexus .
-          rm -rf lib test
-          cp -r /tmp/backup/lib /tmp/backup/test ./
-          cp /tmp/backup/pubspec.yaml /tmp/backup/analysis_options.yaml ./
-          flutter pub get
+      - uses: dtolnay/rust-toolchain@stable
 
-      - name: Commit android/
+      - name: Add Android Rust targets
         run: |
-          if [ -d "android" ] && [ ! -f ".android_bootstrapped" ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            touch .android_bootstrapped
-            git add android/ .metadata pubspec.lock .android_bootstrapped 2>/dev/null || true
-            if ! git diff --staged --quiet; then
-              git commit -m "chore: bootstrap android/ [skip ci]"
-              git push
-            fi
+          rustup target add aarch64-linux-android
+          rustup target add armv7-linux-androideabi
+          rustup target add x86_64-linux-android
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk
+
+      - name: Install flutter_rust_bridge_codegen
+        run: cargo install flutter_rust_bridge_codegen --version 2.11.1 --locked
+
+      - name: Integrate cargokit (if missing)
+        run: |
+          if [ ! -d "rust_builder" ]; then
+            flutter_rust_bridge_codegen integrate --rust-crate-name nexus_core --no-write-lib
+            grep -q "pub mod nexus;" rust/src/api/mod.rs || echo "pub mod nexus;" >> rust/src/api/mod.rs
           fi
+
+      - name: Generate FFI bindings
+        run: flutter_rust_bridge_codegen generate
 
       - name: Get dependencies
         run: flutter pub get
 
       - name: Build debug APK
         run: flutter build apk --debug
+
+      - name: Commit generated files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add rust_builder lib/src/rust rust/src/frb_generated.rs pubspec.yaml pubspec.lock android/ 2>/dev/null || true
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: generate FFI bindings [skip ci]"
+            git push
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

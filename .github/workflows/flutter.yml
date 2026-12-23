@@ -27,6 +27,9 @@ jobs:
           channel: 'stable'
           cache: true
 
+      - name: Generate missing Android project files
+        run: flutter create .
+
       - name: pub get
         run: flutter pub get
 

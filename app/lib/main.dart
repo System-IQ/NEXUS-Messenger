@@ -5,7 +5,25 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'ffi/nexus_ffi.dart';
 
+
+// Top-level static functions for Isolate.run (no closure context captured)
+IdentityInfo _isolateEnsureIdentity(String dir, String pw) =>
+    NexusFfi.ensureIdentity(dir, pw);
+MyCard _isolateGetMyCard(String dir, String pw) =>
+    NexusFfi.getMyCard(dir, pw);
+void _isolateAddContact(String dir, String pw, String card, String name) =>
+    NexusFfi.addContact(dir, pw, card, name);
+List<ContactItem> _isolateListContacts(String dir) =>
+    NexusFfi.listContacts(dir);
+List<ChatMessage> _isolateListMessages(String dir, String fp) =>
+    NexusFfi.listMessages(dir, fp);
+bool _isolateSendText(String dir, String pw, String fp, String text) =>
+    NexusFfi.sendText(dir, pw, fp, text);
+Map<String, dynamic> _isolateReceiveOnce(String dir, String pw, int secs) =>
+    NexusFfi.receiveOnce(dir, pw, secs);
+
 class AppSession {
+
   static String dir = '';
   static String password = '';
 }
@@ -81,7 +99,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     try {
       final dir = await getApplicationDocumentsDirectory();
       final pw = _pw.text;
-      final info = await Isolate.run(() => NexusFfi.ensureIdentity(dir.path, pw));
+      final info = await Isolate.run(() => _isolateEnsureIdentity(dir.path, pw));
       AppSession.dir = dir.path;
       AppSession.password = pw;
       if (!mounted) return;
@@ -101,7 +119,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     return Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(32),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -174,7 +192,7 @@ class _IdentityScreenState extends State<IdentityScreen> {
     try {
       final dir = AppSession.dir;
       final pw = AppSession.password;
-      final card = await Isolate.run(() => NexusFfi.getMyCard(dir, pw));
+      final card = await Isolate.run(() => _isolateGetMyCard(dir, pw));
       if (mounted) setState(() => _card = card);
     } catch (e) {
       if (mounted) setState(() => _cardErr = e.toString());
@@ -272,7 +290,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
   Future<void> _reload() async {
     try {
       final dir = AppSession.dir;
-      final list = await Isolate.run(() => NexusFfi.listContacts(dir));
+      final list = await Isolate.run(() => _isolateListContacts(dir));
       if (!mounted) return;
       setState(() {
         _contacts = list;
@@ -339,7 +357,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
                         final cardJson = cardC.text.trim();
                         final name = nameC.text.trim().isEmpty ? 'صديق' : nameC.text.trim();
                         await Isolate.run(
-                          () => NexusFfi.addContact(dir, pw, cardJson, name),
+                          () => _isolateAddContact(dir, pw, cardJson, name),
                         );
                         if (ctx.mounted) Navigator.pop(ctx);
                         _reload();
@@ -445,7 +463,7 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       final dir = AppSession.dir;
       final fp = widget.contact.fingerprint;
-      final m = await Isolate.run(() => NexusFfi.listMessages(dir, fp));
+      final m = await Isolate.run(() => _isolateListMessages(dir, fp));
       if (mounted) setState(() => _msgs = m);
     } catch (_) {}
   }
@@ -458,7 +476,7 @@ class _ChatScreenState extends State<ChatScreen> {
       final dir = AppSession.dir;
       final pw = AppSession.password;
       final fp = widget.contact.fingerprint;
-      await Isolate.run(() => NexusFfi.sendText(dir, pw, fp, text));
+      await Isolate.run(() => _isolateSendText(dir, pw, fp, text));
       _msgC.clear();
       await _reload();
       if (mounted) {
@@ -483,7 +501,7 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       final dir = AppSession.dir;
       final pw = AppSession.password;
-      final res = await Isolate.run(() => NexusFfi.receiveOnce(dir, pw, 20));
+      final res = await Isolate.run(() => _isolateReceiveOnce(dir, pw, 20));
       if (res['ok'] == true && res['received'] == true) {
         await _reload();
         if (mounted) {

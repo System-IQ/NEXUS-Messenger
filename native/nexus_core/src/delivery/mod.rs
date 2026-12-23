@@ -1,4 +1,5 @@
 pub mod envelope;
+pub mod message;
 pub mod outbox;
 
 use crate::crypto::olm::OlmSession;
@@ -11,6 +12,7 @@ use vodozemac::olm::OlmMessage;
 use vodozemac::Curve25519PublicKey;
 
 pub use envelope::{Envelope, EnvelopeError};
+pub use message::{Message, MessageKind, MessageError};
 pub use outbox::{OutboxStore, PendingRow};
 
 #[derive(Debug)]
@@ -19,6 +21,7 @@ pub enum DeliveryError {
     Crypto(String),
     Transport(String),
     Storage(String),
+    Message(MessageError),
     ExpectedPreKey,
     BundleVerificationFailed,
     InvalidBundleKey,
@@ -31,6 +34,7 @@ impl std::fmt::Display for DeliveryError {
             DeliveryError::Crypto(s) => write!(f, "crypto: {}", s),
             DeliveryError::Transport(s) => write!(f, "transport: {}", s),
             DeliveryError::Storage(s) => write!(f, "storage: {}", s),
+            DeliveryError::Message(e) => write!(f, "message: {:?}", e),
             DeliveryError::ExpectedPreKey => write!(f, "expected PreKey message"),
             DeliveryError::BundleVerificationFailed => write!(f, "bundle verification failed"),
             DeliveryError::InvalidBundleKey => write!(f, "invalid bundle key"),
@@ -203,5 +207,50 @@ impl DeliveryService {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         drop(held);
         Ok(sent)
+    }
+
+    /// Send a text message; returns its message id.
+    pub async fn send_text(
+        &self,
+        conn: &DeliveryConnection,
+        session: &mut OlmSession,
+        text: &[u8],
+    ) -> Result<[u8; 16], DeliveryError> {
+        let id = Message::new_id();
+        let msg = Message::text(id, text.to_vec());
+        self.send_followup(conn, session, &msg.encode()).await?;
+        Ok(id)
+    }
+
+    /// Receive a Text message and auto-reply with ACK. Returns (msg_id, text).
+    pub async fn receive_and_ack(
+        &self,
+        conn: &DeliveryConnection,
+        session: &mut OlmSession,
+    ) -> Result<([u8; 16], Vec<u8>), DeliveryError> {
+        let bytes = self.receive_followup(conn, session).await?;
+        let msg = Message::decode(&bytes).map_err(DeliveryError::Message)?;
+        match msg.kind {
+            MessageKind::Text => {
+                let ack = Message::ack(msg.id);
+                self.send_followup(conn, session, &ack.encode()).await?;
+                Ok((msg.id, msg.content))
+            }
+            other => Err(DeliveryError::Message(MessageError::UnknownKind(other as u8))),
+        }
+    }
+
+    /// Receive an ACK; returns the acknowledged message id.
+    pub async fn receive_ack(
+        &self,
+        conn: &DeliveryConnection,
+        session: &mut OlmSession,
+    ) -> Result<[u8; 16], DeliveryError> {
+        let bytes = self.receive_followup(conn, session).await?;
+        let msg = Message::decode(&bytes).map_err(DeliveryError::Message)?;
+        match msg.kind {
+            MessageKind::Ack => Ok(msg.id),
+            other => Err(DeliveryError::Message(MessageError::UnknownKind(other as u8))),
+        }
     }
 }

@@ -51,9 +51,13 @@ jobs:
       - name: Integrate cargokit (if missing)
         run: |
           if [ ! -d "rust_builder" ]; then
+            cp lib/main.dart /tmp/main.dart.bak
+            cp lib/app.dart /tmp/app.dart.bak
             cp rust/src/lib.rs /tmp/lib.rs.bak
             cp rust/src/api/mod.rs /tmp/mod.rs.bak
             flutter_rust_bridge_codegen integrate --rust-crate-dir rust
+            cp /tmp/main.dart.bak lib/main.dart
+            cp /tmp/app.dart.bak lib/app.dart
             cp /tmp/lib.rs.bak rust/src/lib.rs
             cp /tmp/mod.rs.bak rust/src/api/mod.rs
             rm -f rust/src/api/simple.rs

@@ -1,0 +1,67 @@
+name: Android Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  bootstrap-and-build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Bootstrap android/ folder (if missing)
+        run: |
+          if [ -d "android" ]; then
+            echo "android/ exists — skipping bootstrap"
+            exit 0
+          fi
+          mkdir -p /tmp/backup
+          cp -r lib test /tmp/backup/
+          cp pubspec.yaml analysis_options.yaml /tmp/backup/
+          flutter create --platforms=android --org com.nexus.messenger --project-name nexus .
+          rm -rf lib test
+          cp -r /tmp/backup/lib /tmp/backup/test ./
+          cp /tmp/backup/pubspec.yaml /tmp/backup/analysis_options.yaml ./
+          flutter pub get
+
+      - name: Commit android/
+        run: |
+          if [ -d "android" ] && [ ! -f ".android_bootstrapped" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            touch .android_bootstrapped
+            git add android/ .metadata pubspec.lock .android_bootstrapped 2>/dev/null || true
+            if ! git diff --staged --quiet; then
+              git commit -m "chore: bootstrap android/ [skip ci]"
+              git push
+            fi
+          fi
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Build debug APK
+        run: flutter build apk --debug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-apk-debug
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 30

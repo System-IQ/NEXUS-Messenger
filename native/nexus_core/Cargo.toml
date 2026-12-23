@@ -1,0 +1,11 @@
+[package]
+name = "nexus_core"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "NEXUS Messenger core library"
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]

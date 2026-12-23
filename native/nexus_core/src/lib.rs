@@ -69,6 +69,25 @@ impl Identity {
     pub fn olm_account_mut(&mut self) -> &mut OlmAccount { &mut self.olm_account }
     pub fn curve25519_key(&self) -> Curve25519PublicKey { self.olm_account.curve25519_key() }
 
+    pub fn iroh_secret_key(&self) -> [u8; 32] {
+        let mut h = Sha256::new();
+        h.update(b"NEXUS-IROH-ENDPOINT-V1");
+        h.update(self.signing_key.to_bytes());
+        let d = h.finalize();
+        let mut out = [0u8; 32];
+        out.copy_from_slice(&d);
+        out
+    }
+
+    pub fn pickle_session(&self, session: &crate::crypto::olm::OlmSession) -> String {
+        session.to_pickle_string(&self.pickle_key)
+    }
+
+    pub fn unpickle_session(&self, s: &str) -> Result<crate::crypto::olm::OlmSession, StorageError> {
+        crate::crypto::olm::OlmSession::from_pickle_string(s, &self.pickle_key)
+            .map_err(|_| StorageError::InvalidFormat)
+    }
+
     pub fn sign(&self, message: &[u8]) -> [u8; 64] {
         self.signing_key.sign(message).to_bytes()
     }

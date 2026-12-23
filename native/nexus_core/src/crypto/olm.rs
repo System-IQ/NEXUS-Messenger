@@ -108,3 +108,16 @@ impl OlmAccount {
         self.inner.one_time_keys().values().copied().collect()
     }
 }
+
+impl OlmSession {
+    pub fn to_pickle_string(&self, pickle_key: &[u8; 32]) -> String {
+        self.inner.pickle().encrypt(pickle_key)
+    }
+    pub fn from_pickle_string(
+        s: &str,
+        k: &[u8; 32],
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let p = vodozemac::olm::SessionPickle::from_encrypted(s, k)?;
+        Ok(Self { inner: Session::from_pickle(p) })
+    }
+}

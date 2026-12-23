@@ -24,6 +24,16 @@ impl IrohTransport {
         Ok(Self { endpoint })
     }
 
+    pub async fn bind_with_secret(secret_bytes: [u8; 32]) -> RuntimeResult<Self> {
+        let secret_key = iroh::SecretKey::from_bytes(&secret_bytes);
+        let endpoint = Endpoint::builder(presets::N0)
+            .secret_key(secret_key)
+            .alpns(vec![NEXUS_ALPN.to_vec()])
+            .bind()
+            .await?;
+        Ok(Self { endpoint })
+    }
+
     /// Returns this endpoint's Iroh identity.
     pub fn id(&self) -> EndpointId {
         self.endpoint.id()

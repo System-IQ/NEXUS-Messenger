@@ -48,12 +48,11 @@ async fn run_delivery() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     assert_eq!(reply, b"hi back from Bob");
 
-    let result: Result<(), String> = timeout(Duration::from_secs(30), bob_task)
+    timeout(Duration::from_secs(30), bob_task)
         .await
         .map_err(|_| "bob timeout".to_string())?
-        .await
-        .map_err(|e| format!("bob join: {}", e))?;
-    result?;
+        .map_err(|e| format!("bob join: {}", e))?
+        .map_err(|e| format!("bob task: {}", e))?;
 
     Ok(())
 }

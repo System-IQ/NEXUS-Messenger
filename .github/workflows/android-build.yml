@@ -27,6 +27,12 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      - name: Install Android NDK
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r26d
+          add-to-path: true
+
       - name: Add Android Rust targets
         run: |
           rustup target add aarch64-linux-android
@@ -42,7 +48,7 @@ jobs:
       - name: Integrate cargokit (if missing)
         run: |
           if [ ! -d "rust_builder" ]; then
-            flutter_rust_bridge_codegen integrate --rust-crate-name nexus_core --no-write-lib
+            flutter_rust_bridge_codegen integrate --rust-crate-dir rust
             grep -q "pub mod nexus;" rust/src/api/mod.rs || echo "pub mod nexus;" >> rust/src/api/mod.rs
           fi
 

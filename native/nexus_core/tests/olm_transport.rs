@@ -18,6 +18,24 @@ use tokio::time::{timeout, Duration};
 const ALPN: &[u8] = b"nexus/1";
 const MAX_READ: usize = 1_048_576;
 
+/// Wire format: 1 byte message type + ciphertext bytes.
+fn encode_olm(msg: &OlmMessage) -> Vec<u8> {
+    let (msg_type, ct) = msg.to_parts();
+    let mut wire = Vec::with_capacity(1 + ct.len());
+    wire.push(msg_type as u8);
+    wire.extend_from_slice(&ct);
+    wire
+}
+
+fn decode_olm(bytes: &[u8]) -> Result<OlmMessage, Box<dyn std::error::Error>> {
+    if bytes.is_empty() {
+        return Err("empty payload".into());
+    }
+    let msg_type = bytes[0] as usize;
+    let msg = OlmMessage::from_parts(msg_type, &bytes[1..])?;
+    Ok(msg)
+}
+
 #[tokio::test]
 async fn olm_prekey_and_normal_over_real_quic() -> Result<(), Box<dyn std::error::Error>> {
     // --------------------------------------------------
@@ -31,8 +49,6 @@ async fn olm_prekey_and_normal_over_real_quic() -> Result<(), Box<dyn std::error
 
     // --------------------------------------------------
     // 2. Alice creates outbound session
-    //    (prekey-bundle delivery is out-of-band for this test;
-    //     proper delivery protocol is Phase 2)
     // --------------------------------------------------
     let mut alice_sess = alice.create_outbound_session(bob.curve25519_key(), bob_otk)?;
     bob.mark_keys_as_published();
@@ -41,10 +57,10 @@ async fn olm_prekey_and_normal_over_real_quic() -> Result<(), Box<dyn std::error
     // 3. Alice encrypts 2 messages: PreKey + Normal
     // --------------------------------------------------
     let pt1 = b"Hello Bob (PreKey over QUIC)";
-    let wire_1: Vec<u8> = alice_sess.encrypt(pt1)?.to_bytes().into();
+    let wire_1 = encode_olm(&alice_sess.encrypt(pt1)?);
 
     let pt2 = b"Follow-up (Normal over QUIC)";
-    let wire_2: Vec<u8> = alice_sess.encrypt(pt2)?.to_bytes().into();
+    let wire_2 = encode_olm(&alice_sess.encrypt(pt2)?);
 
     // --------------------------------------------------
     // 4. Two independent Iroh endpoints
@@ -70,7 +86,7 @@ async fn olm_prekey_and_normal_over_real_quic() -> Result<(), Box<dyn std::error
         // Stream 1: PreKey
         let (_s1, mut r1) = conn.accept_bi().await.expect("s1");
         let bytes_1 = r1.read_to_end(MAX_READ).await.expect("r1");
-        let olm_1 = OlmMessage::from_bytes(&bytes_1).expect("parse1");
+        let olm_1 = decode_olm(&bytes_1).expect("decode1");
         let prekey = match &olm_1 {
             OlmMessage::PreKey(p) => p.clone(),
             _ => panic!("expected PreKey"),
@@ -82,7 +98,7 @@ async fn olm_prekey_and_normal_over_real_quic() -> Result<(), Box<dyn std::error
         // Stream 2: Normal
         let (_s2, mut r2) = conn.accept_bi().await.expect("s2");
         let bytes_2 = r2.read_to_end(MAX_READ).await.expect("r2");
-        let olm_2 = OlmMessage::from_bytes(&bytes_2).expect("parse2");
+        let olm_2 = decode_olm(&bytes_2).expect("decode2");
         let d2 = bob_sess.decrypt(&olm_2).expect("decrypt2");
 
         endpoint_b.close().await;

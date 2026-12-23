@@ -6,32 +6,6 @@
 use nexus_core::crypto::olm::OlmAccount;
 use vodozemac::olm::OlmMessage;
 
-fn make_pair() -> Result<(OlmAccount, OlmAccount, OlmAccount, OlmMessage), Box<dyn std::error::Error>> {
-    // Returns: (alice, bob, charlie, prekey_msg)
-    // Charlie is a third account used for cross-session tests.
-    let alice = OlmAccount::new();
-    let mut bob = OlmAccount::new();
-    let charlie = OlmAccount::new();
-
-    bob.generate_one_time_keys(1);
-    let bob_otk = bob.first_one_time_key().expect("bob otk");
-
-    let mut alice_sess = alice.create_outbound_session(bob.curve25519_key(), bob_otk)?;
-    bob.mark_keys_as_published();
-
-    // Generate the PreKey message that Bob will use to create his inbound session.
-    let prekey_msg = alice_sess.encrypt(b"__handshake__")?;
-
-    // We need to return the session too, but function signature returns account only.
-    // For tests that need the session, we build it inside the test. This helper is
-    // only useful for tests that don't need the pre-built session.
-    //
-    // To keep things simple, we DON'T use this helper below. Each test builds its
-    // own setup explicitly (more readable, more honest).
-    let _ = charlie;
-    Ok((alice, bob, charlie, prekey_msg))
-}
-
 /// Property 1: A full handshake works.
 /// Property 2: Bidirectional messaging works.
 /// Property 3: Replaying the PreKey message is rejected.

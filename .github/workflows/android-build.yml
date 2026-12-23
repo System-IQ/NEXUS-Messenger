@@ -65,38 +65,21 @@ jobs:
             flutter pub get
           fi
 
-      - name: Patch cargokit for Gradle 9 (ExecOperations)
+      - name: Patch cargokit for Gradle 9
         run: |
           PLUGIN="rust_builder/cargokit/gradle/plugin.gradle"
           if [ -f "$PLUGIN" ]; then
-            # Add import at top
             if ! grep -q "import org.gradle.process.ExecOperations" "$PLUGIN"; then
               sed -i '1i import org.gradle.process.ExecOperations' "$PLUGIN"
             fi
-            # Replace project.exec { ... } with ExecOperations
-            python3 - "$PLUGIN" <<'PY'
-import re, sys
-p = sys.argv[1]
-s = open(p).read()
-# Add helper at top of file
-if 'cargokitExec' not in s:
-    helper = """
-def cargokitExec = { project, Closure closure ->
-    project.services.get(org.gradle.process.ExecOperations).exec(closure)
-}
-"""
-    # insert after first import
-    lines = s.splitlines()
-    for i, line in enumerate(lines):
-        if line.startswith('import '):
-            lines.insert(i+1, helper)
-            break
-    s = '\n'.join(lines)
-# Replace project.exec { with cargokitExec(project) {
-s = re.sub(r'\bproject\.exec\s*\{', 'cargokitExec(project) {', s)
-open(p, 'w').write(s)
-print("Patched:", p)
-PY
+            if ! grep -q "cargokitExec" "$PLUGIN"; then
+              sed -i '2i def cargokitExec = { project, Closure closure -> project.services.get(org.gradle.process.ExecOperations).exec(closure) }' "$PLUGIN"
+            fi
+            sed -i 's/project\.exec\s*{/cargokitExec(project) {/g' "$PLUGIN"
+            echo "Patched plugin.gradle"
+          else
+            echo "ERROR: plugin.gradle not found"
+            exit 1
           fi
 
       - name: Generate FFI bindings

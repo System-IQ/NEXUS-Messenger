@@ -6,6 +6,7 @@ edition = "2021"
 [lib]
 name = "nexus_core"
 path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 x25519-dalek = { version = "2", features = ["static_secrets"] }

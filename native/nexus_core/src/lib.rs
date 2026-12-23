@@ -1,3 +1,4 @@
+pub mod ffi;
 pub mod delivery;
 pub mod prekeys;
 use argon2::{Algorithm, Argon2, Params, Version};

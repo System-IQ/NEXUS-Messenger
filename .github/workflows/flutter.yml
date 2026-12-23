@@ -4,15 +4,13 @@ on:
   push:
     paths:
       - 'app/**'
+      - 'native/nexus_core/**'
       - '.github/workflows/flutter.yml'
   workflow_dispatch:
 
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: app
     steps:
       - uses: actions/checkout@v4
 
@@ -27,27 +25,63 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Generate missing Android project files
-        run: flutter create .
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
 
-      - name: pub get
-        run: flutter pub get
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/nexus_core
+          key: android-arm64
 
-      - name: Accept Android licenses & install NDK
+      - name: Install NDK
         run: |
           export ANDROID_SDK_ROOT=/usr/local/lib/android/sdk
           yes | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --sdk_root=$ANDROID_SDK_ROOT --licenses > /dev/null
           yes | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --sdk_root=$ANDROID_SDK_ROOT "ndk;28.0.12433566" > /dev/null
 
-      - name: Verify NDK
-        run: ls -la /usr/local/lib/android/sdk/ndk/28.0.12433566
+      - name: Build Rust core for Android (arm64-v8a, release)
+        working-directory: native/nexus_core
+        run: |
+          export ANDROID_NDK_HOME=/usr/local/lib/android/sdk/ndk/28.0.12433566
+          export NDK_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android21-clang"
+          export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android21-clang"
+          export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
+          cargo build --release --target aarch64-linux-android
+
+      - name: Run Rust tests (FFI + core)
+        working-directory: native/nexus_core
+        run: cargo test --lib -- --nocapture
+
+      - name: Generate Android project files
+        working-directory: app
+        run: flutter create --platforms=android .
+
+      - name: Set launcher name to NEXUS
+        working-directory: app
+        run: |
+          sed -i 's/android:label="[^"]*"/android:label="NEXUS"/g' android/app/src/main/AndroidManifest.xml
+
+      - name: Copy .so to Flutter jniLibs
+        run: |
+          mkdir -p app/android/app/src/main/jniLibs/arm64-v8a
+          cp native/nexus_core/target/aarch64-linux-android/release/libnexus_core.so \
+             app/android/app/src/main/jniLibs/arm64-v8a/
+          ls -lh app/android/app/src/main/jniLibs/arm64-v8a/
+
+      - name: pub get
+        working-directory: app
+        run: flutter pub get
 
       - name: analyze
+        working-directory: app
         run: flutter analyze
         continue-on-error: true
 
       - name: build APK (debug)
-        run: flutter build apk --debug
+        working-directory: app
+        run: flutter build apk --debug --target-platform android-arm64
 
       - name: upload APK
         uses: actions/upload-artifact@v4

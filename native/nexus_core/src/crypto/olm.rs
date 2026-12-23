@@ -87,3 +87,17 @@ impl OlmSession {
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)
     }
 }
+
+impl OlmAccount {
+    pub fn to_pickle_string(&self, pickle_key: &[u8; 32]) -> String {
+        self.inner.pickle().encrypt(pickle_key)
+    }
+    pub fn from_pickle_string(
+        pickle_str: &str,
+        pickle_key: &[u8; 32],
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let pickle = vodozemac::olm::AccountPickle::from_encrypted(pickle_str, pickle_key)?;
+        let account: Account = pickle.into();
+        Ok(Self { inner: account })
+    }
+}

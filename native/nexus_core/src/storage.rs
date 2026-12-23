@@ -70,8 +70,8 @@ pub fn load_identity(path: &Path, password: &str) -> Result<Identity, StorageErr
         return Err(StorageError::InvalidFormat);
     }
 
-    // The encrypted identity format has a fixed size.
-    if metadata.len() != 96 {
+    const MAX_IDENTITY_FILE_SIZE: u64 = 200_000;
+    if metadata.len() == 0 || metadata.len() > MAX_IDENTITY_FILE_SIZE {
         return Err(StorageError::InvalidFormat);
     }
 
@@ -80,14 +80,9 @@ pub fn load_identity(path: &Path, password: &str) -> Result<Identity, StorageErr
         .open(path)
         .map_err(|_| StorageError::IoError)?;
 
-    let mut encrypted = Vec::with_capacity(96);
-
+    let mut encrypted = Vec::new();
     file.read_to_end(&mut encrypted)
         .map_err(|_| StorageError::IoError)?;
-
-    if encrypted.len() != 96 {
-        return Err(StorageError::InvalidFormat);
-    }
 
     Identity::import_encrypted(&encrypted, password)
 }
